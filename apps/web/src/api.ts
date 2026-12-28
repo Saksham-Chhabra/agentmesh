@@ -10,8 +10,87 @@ export interface PublicUser {
   displayName: string;
   role: UserRole;
   isActive: boolean;
+  emailVerifiedAt?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface SystemConfigPayload {
+  appMode: "development" | "production";
+  auth: {
+    mailMode: "dev_outbox" | "resend" | "disabled";
+    devOutboxAvailable: boolean;
+    devSeedEnabled: boolean;
+    devSeedEmails: string[];
+  };
+  payments: {
+    provider: "stripe" | null;
+    mode: "stripe" | "unavailable";
+    webhookConfigured: boolean;
+    devBypassEnabled: boolean;
+    creditPriceUsdCents: number;
+    microcreditsPerCredit: number;
+  };
+}
+
+export interface DevOutboxMessage {
+  id: string;
+  to: string;
+  from: string;
+  subject: string;
+  text: string;
+  actionUrl: string | null;
+  kind: string;
+  sentAt: string;
+}
+
+export interface PaymentOrderRecord {
+  id: string;
+  provider: string;
+  providerSessionId: string | null;
+  amountCredits: number;
+  amountMicrocredits: number;
+  amountCents: number;
+  currency: string;
+  status: "pending" | "completed" | "expired" | "canceled";
+  createdAt: string;
+  settledAt: string | null;
+}
+
+export interface SubscriptionRecord {
+  id: string;
+  userId: string;
+  pricingPlanId: string;
+  networkId: string;
+  networkSlug: string;
+  planName: string;
+  status: "active" | "canceled" | "past_due" | "expired";
+  allowanceRemaining: number | null;
+  currentPeriodStart: string;
+  currentPeriodEnd: string;
+}
+
+export interface CreatorPayoutRecord {
+  id: string;
+  creatorUserId: string;
+  creatorEmail?: string;
+  creatorName?: string;
+  amountMicrocredits: number;
+  amountCents: number;
+  currency: string;
+  payoutMethod: "stripe_connect" | "bank_wire" | "manual";
+  destinationLabel: string;
+  stripeTransferId: string | null;
+  status: "requested" | "approved" | "paid" | "rejected";
+  notes: string;
+  requestedAt: string;
+  processedAt: string | null;
+}
+
+export interface DiscoveredMcpTool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
 }
 
 export interface WalletSummary {
@@ -86,6 +165,7 @@ export interface NetworkAgentNode {
   mcpToolRefs: string[];
   delegatesTo: string[];
   peerRefs: string[];
+  position?: { x: number; y: number };
 }
 
 export interface NetworkDraftDefinition {
@@ -163,6 +243,42 @@ export interface StoredMcpIntegration {
   status: "pending_approval" | "active" | "revoked";
 }
 
+export interface AgentInput {
+  name: string;
+  displayName: string;
+  description: string;
+  instructions: string;
+  command: string;
+  inputSchema: Record<string, unknown>;
+  outputSchema?: Record<string, unknown> | null;
+  modelTier: ModelTier;
+  temperature?: number | null;
+  maxTokens?: number | null;
+  timeoutSeconds: number;
+  maxInvocations: number;
+  privateContextPolicy: PrivateContextPolicy;
+  privateContextKeys: string[];
+  mcpToolRefs: string[];
+  subAgentRefs: string[];
+}
+
+export interface StoredAgent extends AgentInput {
+  id: string;
+  ownerUserId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ApiKeyMetadata {
+  id: string;
+  label: string;
+  keyPrefix: string;
+  scopes: string[];
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
 export interface MarketplaceListingItem {
   networkId: string;
   slug: string;
@@ -224,6 +340,33 @@ export const api = {
   health: () => request<HealthPayload>("/health"),
   manifest: () => request<Record<string, unknown>>("/.well-known/agent-manifest.json"),
   models: () => request<{ providers: ModelProviderDescriptor[] }>("/api/v1/system/models"),
+  systemConfig: () => request<SystemConfigPayload>("/api/v1/system/config"),
+  verifyEmail: (token: string) =>
+    request<{ ok: boolean; user: PublicUser }>("/api/v1/auth/verify-email", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+  resendVerification: () =>
+    request<{ ok: boolean; alreadyVerified: boolean; sent: boolean; mode?: string }>(
+      "/api/v1/auth/resend-verification",
+      { method: "POST" },
+    ),
+  forgotPassword: (email: string) =>
+    request<{ ok: boolean; message: string }>("/api/v1/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+  resetPassword: (payload: { token: string; newPassword: string }) =>
+    request<{ ok: boolean; revokedSessions: number }>("/api/v1/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  devOutbox: () => request<{ messages: DevOutboxMessage[] }>("/api/v1/dev/outbox"),
+  devTestTopup: (amountCredits: number) =>
+    request<{ ok: boolean; devOnly: boolean; wallet: WalletSummary }>("/api/v1/dev/billing/test-topup", {
+      method: "POST",
+      body: JSON.stringify({ amountCredits }),
+    }),
   session: () =>
     request<{
       authenticated: boolean;
@@ -381,6 +524,10 @@ export const api = {
         name: string;
         billingMode: string;
         basePriceMicrocredits: number;
+        per1kInputMicrocredits?: number;
+        per1kOutputMicrocredits?: number;
+        toolCallMicrocredits?: number;
+        monthlyAllowanceInvocations?: number | null;
       }>;
       reviews: Array<{
         id: string;
@@ -401,8 +548,38 @@ export const api = {
   billingWallet: () =>
     request<{
       wallet: WalletSummary | null;
-      paymentProvider: { status: "available" | "unavailable"; provider: string | null; reason: string | null };
+      paymentProvider: {
+        status: "available" | "unavailable";
+        mode?: "simulated" | "stripe" | "unavailable";
+        provider: string | null;
+        webhookConfigured?: boolean;
+        devBypassEnabled?: boolean;
+        creditPriceUsdCents?: number;
+        reason: string | null;
+      };
     }>("/api/v1/billing/wallet"),
+  billingOrders: () => request<{ orders: PaymentOrderRecord[] }>("/api/v1/billing/orders"),
+  billingSubscriptions: () => request<{ subscriptions: SubscriptionRecord[] }>("/api/v1/billing/subscriptions"),
+  subscribeNetwork: (slug: string, planId: string) =>
+    request<{ subscription: SubscriptionRecord; wallet: WalletSummary | null }>(
+      `/api/v1/networks/${encodeURIComponent(slug)}/subscribe`,
+      { method: "POST", body: JSON.stringify({ planId }) },
+    ),
+  cancelSubscription: (subscriptionId: string) =>
+    request<{ ok: boolean }>(`/api/v1/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`, {
+      method: "POST",
+    }),
+  billingPayouts: () => request<{ payouts: CreatorPayoutRecord[] }>("/api/v1/billing/payouts"),
+  requestPayout: (payload: {
+    amountCredits: number;
+    payoutMethod: "stripe_connect" | "bank_wire" | "manual";
+    destinationLabel: string;
+    notes?: string;
+  }) =>
+    request<{ payout: CreatorPayoutRecord; wallet: WalletSummary | null }>("/api/v1/billing/payouts", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   billingTransactions: () =>
     request<{
       items: Array<{
@@ -429,7 +606,16 @@ export const api = {
       totals: { grossMicrocredits: number; platformFeeMicrocredits: number; netMicrocredits: number };
     }>("/api/v1/billing/earnings"),
   billingCheckout: (amountCredits: number) =>
-    request<{ url?: string }>("/api/v1/billing/checkout", {
+    request<{
+      simulated?: boolean;
+      orderId: string;
+      sessionId: string;
+      url?: string;
+      amountCredits: number;
+      amountCents: number;
+      currency: string;
+      wallet?: WalletSummary;
+    }>("/api/v1/billing/checkout", {
       method: "POST",
       body: JSON.stringify({ amountCredits }),
     }),
@@ -480,6 +666,181 @@ export const api = {
       chargedMicrocredits: number;
     }>("/api/v1/admin/overview"),
 
+  // Enhancements: Creator Profile, Reusable Agents, API Keys, MCP CRUD, ACLs, Pricing Plans, Version Detail, Public Creator
+  getCreatorProfile: () =>
+    request<{
+      profile: {
+        userId: string;
+        handle: string;
+        bio: string;
+        websiteUrl: string | null;
+        isVerified: boolean;
+      } | null;
+    }>("/api/v1/profile/creator"),
+  saveCreatorProfile: (payload: { handle: string; bio: string; websiteUrl?: string | null }) =>
+    request<{
+      profile: { userId: string; handle: string; bio: string; websiteUrl: string | null; isVerified: boolean };
+    }>("/api/v1/profile/creator", { method: "PUT", body: JSON.stringify(payload) }),
+  publicCreator: (handle: string) =>
+    request<{
+      creator: { handle: string; bio: string; websiteUrl: string | null; isVerified: boolean };
+      networks: Array<{
+        slug: string;
+        title: string;
+        description: string;
+        category: string;
+        visibility: Visibility;
+        pricingMode: PricingMode;
+        priceMicrocredits: number;
+        latestPublishedVersion: string | null;
+      }>;
+    }>(`/api/v1/creators/${encodeURIComponent(handle)}`),
+
+  listAgents: () => request<{ agents: StoredAgent[] }>("/api/v1/agents"),
+  createAgent: (payload: AgentInput) =>
+    request<{ agent: StoredAgent }>("/api/v1/agents", { method: "POST", body: JSON.stringify(payload) }),
+  updateAgent: (id: string, payload: AgentInput) =>
+    request<{ agent: StoredAgent }>(`/api/v1/agents/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  deleteAgent: (id: string) =>
+    request<{ ok: boolean }>(`/api/v1/agents/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  listApiKeys: () => request<{ apiKeys: ApiKeyMetadata[] }>("/api/v1/auth/api-keys"),
+  createApiKey: (payload: { label: string; scopes: Array<"execute" | "read"> }) =>
+    request<{ apiKey: ApiKeyMetadata; rawKey: string }>("/api/v1/auth/api-keys", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  revokeApiKey: (id: string) =>
+    request<{ ok: boolean }>(`/api/v1/auth/api-keys/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  createMcpIntegration: (payload: {
+    name: string;
+    endpointUrl: string;
+    description: string;
+    authMode: "none" | "bearer_env" | "oauth" | "custom_header";
+    authEnvRef?: string | null;
+    approvedTools: string[];
+    requiresWriteConfirmation: boolean;
+    userConsented: boolean;
+  }) =>
+    request<{ integration: StoredMcpIntegration }>("/api/v1/mcp-integrations", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  revokeMcpIntegration: (id: string) =>
+    request<{ ok: boolean }>(`/api/v1/mcp-integrations/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  discoverMcpTools: (id: string) =>
+    request<{ tools: DiscoveredMcpTool[] }>(`/api/v1/mcp-integrations/${encodeURIComponent(id)}/discover`, {
+      method: "POST",
+    }),
+  updateMcpTools: (id: string, approvedTools: string[]) =>
+    request<{ integration: StoredMcpIntegration }>(`/api/v1/mcp-integrations/${encodeURIComponent(id)}/tools`, {
+      method: "PATCH",
+      body: JSON.stringify({ approvedTools }),
+    }),
+  testMcpTool: (
+    id: string,
+    payload: {
+      toolName: string;
+      args: Record<string, unknown>;
+      isWriteOperation: boolean;
+      writeConfirmed: boolean;
+      idempotencyKey?: string;
+    },
+  ) =>
+    request<{ ok: boolean; result: unknown }>(`/api/v1/mcp-integrations/${encodeURIComponent(id)}/test-tool`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  versionDetail: (networkId: string, version: string) =>
+    request<{
+      version: string;
+      checksumSha256: string;
+      publishedAt: string | null;
+      hoconSource: string;
+      resolvedJson: Record<string, unknown>;
+      linksJson: Record<string, unknown> | null;
+    }>(`/api/v1/networks/${encodeURIComponent(networkId)}/versions/${encodeURIComponent(version)}`),
+
+  listNetworkPermissions: (networkId: string) =>
+    request<{
+      permissions: Array<{
+        id: string;
+        granteeUserId: string;
+        granteeEmail: string;
+        permission: "read" | "execute" | "manage";
+        expiresAt: string | null;
+      }>;
+    }>(`/api/v1/networks/${encodeURIComponent(networkId)}/permissions`),
+  grantNetworkPermission: (networkId: string, payload: { email: string; permission: "read" | "execute" | "manage" }) =>
+    request<{ permissions: unknown[] }>(`/api/v1/networks/${encodeURIComponent(networkId)}/permissions`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  revokeNetworkPermission: (networkId: string, userId: string, permission: string) =>
+    request<{ permissions: unknown[] }>(
+      `/api/v1/networks/${encodeURIComponent(networkId)}/permissions/${encodeURIComponent(userId)}?permission=${encodeURIComponent(permission)}`,
+      { method: "DELETE" },
+    ),
+
+  listPricingPlans: (networkId: string, includeInactive = false) =>
+    request<{
+      plans: Array<{
+        id: string;
+        name: string;
+        billingMode: string;
+        basePriceMicrocredits: number;
+        per1kInputMicrocredits: number;
+        per1kOutputMicrocredits: number;
+        toolCallMicrocredits: number;
+        monthlyAllowanceInvocations: number | null;
+        isActive: boolean;
+      }>;
+    }>(`/api/v1/networks/${encodeURIComponent(networkId)}/pricing-plans${includeInactive ? "?includeInactive=true" : ""}`),
+  updatePricingPlan: (
+    networkId: string,
+    planId: string,
+    payload: {
+      name?: string;
+      billingMode?: "free" | "per_invocation" | "usage_based" | "monthly_subscription";
+      basePriceMicrocredits?: number;
+      per1kInputMicrocredits?: number;
+      per1kOutputMicrocredits?: number;
+      toolCallMicrocredits?: number;
+      monthlyAllowanceInvocations?: number | null;
+      isActive?: boolean;
+    },
+  ) =>
+    request<{ plan: { id: string } }>(
+      `/api/v1/networks/${encodeURIComponent(networkId)}/pricing-plans/${encodeURIComponent(planId)}`,
+      { method: "PATCH", body: JSON.stringify(payload) },
+    ),
+  deactivatePricingPlan: (networkId: string, planId: string) =>
+    request<{ ok: boolean }>(
+      `/api/v1/networks/${encodeURIComponent(networkId)}/pricing-plans/${encodeURIComponent(planId)}`,
+      { method: "DELETE" },
+    ),
+  createPricingPlan: (
+    networkId: string,
+    payload: {
+      name: string;
+      billingMode: "free" | "per_invocation" | "usage_based" | "monthly_subscription";
+      basePriceMicrocredits: number;
+      per1kInputMicrocredits: number;
+      per1kOutputMicrocredits: number;
+      toolCallMicrocredits: number;
+      monthlyAllowanceInvocations?: number | null;
+    },
+  ) =>
+    request<{ plan: { id: string } }>(`/api/v1/networks/${encodeURIComponent(networkId)}/pricing-plans`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   // Admin
   adminUsers: () => request<{ items: PublicUser[]; total: number }>("/api/v1/admin/users?limit=50&offset=0"),
   adminUpdateRole: (userId: string, role: UserRole) =>
@@ -498,6 +859,18 @@ export const api = {
   adminSettings: () => request<{ settings: Record<string, unknown> }>("/api/v1/admin/settings"),
   adminUpdateSettings: (payload: { platformCommissionBps?: number; microcreditsPerUsd?: number }) =>
     request<{ settings: Record<string, unknown> }>("/api/v1/admin/settings", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  adminPayouts: (status?: "requested" | "approved" | "paid" | "rejected") =>
+    request<{ payouts: CreatorPayoutRecord[] }>(
+      `/api/v1/admin/payouts${status ? `?status=${encodeURIComponent(status)}` : ""}`,
+    ),
+  adminProcessPayout: (
+    payoutId: string,
+    payload: { status: "approved" | "paid" | "rejected"; notes?: string; stripeTransferId?: string | null },
+  ) =>
+    request<{ payout: CreatorPayoutRecord }>(`/api/v1/admin/payouts/${encodeURIComponent(payoutId)}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),

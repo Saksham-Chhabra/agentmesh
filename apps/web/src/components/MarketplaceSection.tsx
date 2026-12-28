@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, Play, Search, Star, X } from "lucide-react";
+import { Check, Copy, ExternalLink, Play, Search, Star, User, X } from "lucide-react";
 import { api, formatCredits, type MarketplaceListingItem, type PublicUser } from "../api";
+import { ContextMenu, type ContextMenuState } from "./ContextMenu";
 
 const BADGE_LABEL: Record<MarketplaceListingItem["executionBadge"], string> = {
   browser_public: "Browser public",
@@ -13,14 +14,22 @@ export function MarketplaceSection({
   user,
   onRunNetwork,
   onCreateNew,
+  onOpenCreator,
+  lockedBadge,
+  heading = "Marketplace",
+  hideBadgeFilter = false,
 }: {
   user: PublicUser | null;
   onRunNetwork: (slug: string) => void;
   onCreateNew: () => void;
+  onOpenCreator?: (handle: string) => void;
+  lockedBadge?: "browser_public" | "hosted_paid" | "hybrid";
+  heading?: string;
+  hideBadgeFilter?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
-  const [badge, setBadge] = useState("all");
+  const [badge, setBadge] = useState(lockedBadge ?? "all");
   const [items, setItems] = useState<MarketplaceListingItem[]>([]);
   const [categories, setCategories] = useState<Array<{ category: string; count: number }>>([]);
   const [loading, setLoading] = useState(true);
@@ -30,7 +39,9 @@ export function MarketplaceSection({
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState("");
   const [reviewNotice, setReviewNotice] = useState<string | null>(null);
+  const [subNotice, setSubNotice] = useState<string | null>(null);
   const [copiedManifest, setCopiedManifest] = useState(false);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
   async function loadCatalog() {
     setLoading(true);
@@ -44,6 +55,10 @@ export function MarketplaceSection({
       setLoading(false);
     }
   }
+
+  useEffect(() => {
+    setBadge(lockedBadge ?? "all");
+  }, [lockedBadge]);
 
   useEffect(() => {
     const t = setTimeout(() => void loadCatalog(), 150);
@@ -76,7 +91,7 @@ export function MarketplaceSection({
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#f1f3f5]">Marketplace</h2>
+        <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#f1f3f5]">{heading}</h2>
         <span className="font-mono text-[12px] tabular-nums text-[#8b93a1]">{items.length} listed</span>
       </div>
 
@@ -104,17 +119,19 @@ export function MarketplaceSection({
             </option>
           ))}
         </select>
-        <select
-          value={badge}
-          onChange={(e) => setBadge(e.target.value)}
-          className="field-input w-auto min-w-[160px]"
-          aria-label="Filter by execution mode"
-        >
-          <option value="all">All runtimes</option>
-          <option value="browser_public">Browser public</option>
-          <option value="hosted_paid">Hosted paid</option>
-          <option value="hybrid">Hybrid</option>
-        </select>
+        {!hideBadgeFilter && (
+          <select
+            value={badge}
+            onChange={(e) => setBadge(e.target.value)}
+            className="field-input w-auto min-w-[160px]"
+            aria-label="Filter by execution mode"
+          >
+            <option value="all">All runtimes</option>
+            <option value="browser_public">Browser public</option>
+            <option value="hosted_paid">Hosted paid</option>
+            <option value="hybrid">Hybrid</option>
+          </select>
+        )}
       </div>
 
       {/* Catalog Surface */}
@@ -122,20 +139,80 @@ export function MarketplaceSection({
         {!loading && items.length === 0 ? (
           <div className="flex flex-col items-start justify-between gap-4 px-5 py-7 sm:flex-row sm:items-center">
             <div className="space-y-1">
-              <p className="text-[13px] font-medium text-[#f1f3f5]">No matching published networks</p>
+              <p className="text-[13px] font-medium text-[#f1f3f5]">
+                {lockedBadge === "browser_public"
+                  ? "No public agents published yet"
+                  : lockedBadge === "hosted_paid"
+                    ? "No paid agents published yet"
+                    : "No matching published networks"}
+              </p>
               <p className="text-[13px] text-[#8b93a1]">
-                Publish a public or discoverable network from Studio to list it in the marketplace.
+                {user && (user.role === "developer" || user.role === "admin")
+                  ? "Publish a network from Studio to list it here."
+                  : "Once a developer publishes an agent here, you'll be able to inspect and run it immediately."}
               </p>
             </div>
-            <button type="button" onClick={onCreateNew} className="btn-secondary shrink-0">
-              Create network
-            </button>
+            {user && (user.role === "developer" || user.role === "admin") && (
+              <button type="button" onClick={onCreateNew} className="btn-secondary shrink-0">
+                Create network
+              </button>
+            )}
           </div>
         ) : (
           <div className="divide-y divide-white/[0.06]">
             {items.map((item) => (
               <div
                 key={item.networkId}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  const manifestUrl = `${window.location.origin}/.well-known/agent-manifest.json`;
+                  setContextMenu({
+                    x: e.clientX,
+                    y: e.clientY,
+                    items: [
+                      {
+                        id: "details",
+                        label: "View Details",
+                        icon: <ExternalLink className="h-3.5 w-3.5" />,
+                        action: () => setDetailSlug(item.slug),
+                      },
+                      {
+                        id: "run",
+                        label: "Run in Playground",
+                        icon: <Play className="h-3.5 w-3.5" />,
+                        action: () => onRunNetwork(item.slug),
+                      },
+                      {
+                        id: "copy-manifest",
+                        label: "Copy manifest URL",
+                        icon: <Copy className="h-3.5 w-3.5" />,
+                        action: () => {
+                          void navigator.clipboard.writeText(manifestUrl);
+                        },
+                      },
+                      {
+                        id: "copy-slug",
+                        label: "Copy slug",
+                        hint: item.slug,
+                        icon: <Copy className="h-3.5 w-3.5" />,
+                        action: () => {
+                          void navigator.clipboard.writeText(item.slug);
+                        },
+                      },
+                      ...(item.creatorHandle && onOpenCreator
+                        ? [
+                            {
+                              id: "creator",
+                              label: `View @${item.creatorHandle}`,
+                              icon: <User className="h-3.5 w-3.5" />,
+                              dividerBefore: true,
+                              action: () => onOpenCreator(item.creatorHandle!),
+                            },
+                          ]
+                        : []),
+                    ],
+                  });
+                }}
                 className="row-hover flex flex-wrap items-center justify-between gap-4 px-5 py-4 transition-colors duration-150"
               >
                 <button
@@ -160,7 +237,27 @@ export function MarketplaceSection({
                   </div>
                   <p className="truncate text-[13px] text-[#8b93a1]">{item.description}</p>
                   <div className="flex flex-wrap items-center gap-3 font-mono text-[12px] tabular-nums text-[#8b93a1]">
-                    <span>{item.creatorHandle ? `@${item.creatorHandle}` : item.creatorName}</span>
+                    {item.creatorHandle && onOpenCreator ? (
+                      <span
+                        role="link"
+                        tabIndex={0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenCreator(item.creatorHandle!);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.stopPropagation();
+                            onOpenCreator(item.creatorHandle!);
+                          }
+                        }}
+                        className="text-[#8db3d1] hover:underline"
+                      >
+                        @{item.creatorHandle}
+                      </span>
+                    ) : (
+                      <span>{item.creatorHandle ? `@${item.creatorHandle}` : item.creatorName}</span>
+                    )}
                     <span>
                       {item.pricingMode === "free_local"
                         ? "Free (BYOK)"
@@ -251,12 +348,69 @@ export function MarketplaceSection({
                       setCopiedManifest(true);
                       setTimeout(() => setCopiedManifest(false), 1500);
                     }}
+                    data-tooltip="Copy manifest URL"
+                    style={{ cursor: "copy" }}
                     className="btn-secondary"
                   >
                     {copiedManifest ? <Check className="h-3.5 w-3.5 text-[#5cd68d]" /> : <Copy className="h-3.5 w-3.5" />}
                     {copiedManifest ? "Copied" : "Copy manifest URL"}
                   </button>
                 </div>
+
+                {detail.pricingPlans.length > 0 && (
+                  <div className="border-t border-white/[0.06] pt-4 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[12px] font-medium text-[#b4bac4]">Pricing Plans</span>
+                      {subNotice && <span className="text-[12px] text-[#8be0ad]">{subNotice}</span>}
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {detail.pricingPlans.map((p) => (
+                        <div
+                          key={p.id}
+                          className="flex flex-col justify-between gap-2.5 rounded-lg bg-[#0e1013] px-3.5 py-3 text-[12px]"
+                          style={{ boxShadow: "0 0 0 1px rgba(255,255,255,0.06)" }}
+                        >
+                          <div>
+                            <div className="font-medium text-[#f1f3f5]">{p.name}</div>
+                            <div className="mt-0.5 font-mono text-[#8b93a1]">
+                              {p.billingMode} ·{" "}
+                              {p.basePriceMicrocredits === 0
+                                ? "Free"
+                                : `${formatCredits(p.basePriceMicrocredits)} MESH`}
+                            </div>
+                            {((p.per1kInputMicrocredits ?? 0) > 0 || (p.per1kOutputMicrocredits ?? 0) > 0) && (
+                              <div className="mt-0.5 font-mono text-[#8b93a1]">
+                                in {p.per1kInputMicrocredits ?? 0} / out {p.per1kOutputMicrocredits ?? 0} per 1k tok
+                              </div>
+                            )}
+                            {p.monthlyAllowanceInvocations && (
+                              <div className="mt-0.5 font-mono text-[#8b93a1]">
+                                {p.monthlyAllowanceInvocations} runs / month
+                              </div>
+                            )}
+                          </div>
+                          {user && (p.billingMode === "monthly_subscription" || p.billingMode === "free") && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setSubNotice(null);
+                                try {
+                                  await api.subscribeNetwork(detail.listing.slug, p.id);
+                                  setSubNotice(`Subscribed to ${p.name}! Manage under Usage & Billing.`);
+                                } catch (err) {
+                                  setSubNotice(err instanceof Error ? err.message : "Subscription failed.");
+                                }
+                              }}
+                              className="btn-secondary min-h-[30px] w-full text-[12px]"
+                            >
+                              Subscribe
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {detail.listing.documentationMd && (
                   <div className="border-t border-white/[0.06] pt-4">
@@ -266,6 +420,27 @@ export function MarketplaceSection({
                     </pre>
                   </div>
                 )}
+
+                <div className="border-t border-white/[0.06] pt-4">
+                  <div className="mb-2 text-[12px] font-medium text-[#b4bac4]">
+                    Integration snippet (Browser WWAW / Hosted REST)
+                  </div>
+                  <pre className="overflow-x-auto rounded-lg bg-[#0b0c0e] p-3.5 font-mono text-[12px] text-[#b4bac4]">
+{`// Browser-local WWAW load
+import { loadWwawNetwork, executeNetwork } from "@agentmesh/browser-runtime";
+const bundle = await loadWwawNetwork({
+  manifestUrlOrOrigin: "${detail.urls.manifest}",
+  networkName: "${detail.listing.slug}",
+  onOriginConsent: async ({ origin }) => confirm("Allow " + origin + "?"),
+});
+
+// Hosted REST execution
+curl -X POST http://127.0.0.1:4100/v1/execute \\
+  -H "Authorization: Bearer $AGENTMESH_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"networkSlug":"${detail.listing.slug}","input":"Hello","modelTier":"primary"}'`}
+                  </pre>
+                </div>
 
                 <div className="border-t border-white/[0.06] pt-4 space-y-3">
                   <div className="text-[12px] font-medium text-[#b4bac4]">
@@ -315,6 +490,7 @@ export function MarketplaceSection({
           </div>
         </div>
       )}
+      <ContextMenu menu={contextMenu} onClose={() => setContextMenu(null)} />
     </section>
   );
 }

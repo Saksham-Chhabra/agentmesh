@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowUpRight, Check, Copy, Play, Plus } from "lucide-react";
 import type { HealthPayload, ModelProviderDescriptor, PublicUser } from "../api";
+import { HelpCard } from "./HelpCard";
 import { MarketplaceSection } from "./MarketplaceSection";
 
 interface ManifestNetworkItem {
@@ -21,6 +22,7 @@ export function OverviewView({
   user,
   onNavigate,
   onRunNetwork,
+  onOpenCreator,
 }: {
   health: HealthPayload | null;
   manifest: Record<string, unknown> | null;
@@ -29,6 +31,7 @@ export function OverviewView({
   user: PublicUser | null;
   onNavigate: (tab: string) => void;
   onRunNetwork: (slug: string) => void;
+  onOpenCreator?: (handle: string) => void;
 }) {
   const [copiedUrl, setCopiedUrl] = useState(false);
 
@@ -66,14 +69,16 @@ export function OverviewView({
             <Play className="h-3.5 w-3.5 translate-x-[0.5px]" />
             Run Playground
           </button>
-          <button
-            type="button"
-            onClick={() => onNavigate("studio")}
-            className="btn-primary"
-          >
-            <Plus className="h-4 w-4 -ml-0.5" />
-            New Network
-          </button>
+          {user && (user.role === "developer" || user.role === "admin") && (
+            <button
+              type="button"
+              onClick={() => onNavigate("studio")}
+              className="btn-primary"
+            >
+              <Plus className="h-4 w-4 -ml-0.5" />
+              New Network
+            </button>
+          )}
         </div>
       </header>
 
@@ -100,7 +105,7 @@ export function OverviewView({
           <MetricCell
             label="Control Plane"
             value={health?.status === "ok" ? "Operational" : "Offline"}
-            sub={health ? `Fastify 5 · Phase ${health.phase}` : "No response"}
+            sub={health ? "Fastify 5 · API v1" : "No response"}
             tone={health?.status === "ok" ? "ok" : "bad"}
           />
           <MetricCell
@@ -133,11 +138,13 @@ export function OverviewView({
             <button
               type="button"
               onClick={() => void copyManifestUrl()}
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium text-[#b4bac4] transition-colors duration-150 hover:bg-white/[0.06] hover:text-[#f1f3f5]"
+              data-tooltip="Copy manifest URL"
+              style={{ cursor: "copy" }}
+              className="chip-press inline-flex min-h-[34px] items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium text-[#b4bac4] transition-colors duration-150 hover:bg-white/[0.06] hover:text-[#f1f3f5]"
             >
               {copiedUrl ? (
                 <>
-                  <Check className="h-3.5 w-3.5 text-[#5cd68d]" />
+                  <Check className="animate-check-pop h-3.5 w-3.5 text-[#5cd68d]" />
                   Copied
                 </>
               ) : (
@@ -162,9 +169,16 @@ export function OverviewView({
       {/* Inference Routing Ledger — aligned table rows, zero awkward card voids */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#f1f3f5]">
-            Inference Routing
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#f1f3f5]">
+              Inference Routing
+            </h2>
+            <HelpCard
+              title="Provider-Independent Routing"
+              badge="BYOK + Hosted"
+              body="Agent definitions never hardcode a model vendor. In Browser Local mode, your active caller router overrides peer-published preferences; in Hosted mode, you pick a managed tier or send ephemeral X-Byok-* headers."
+            />
+          </div>
           <span className="text-[12px] text-[#8b93a1]">
             Caller router takes precedence · Keys remain isolated from agents
           </span>
@@ -280,6 +294,7 @@ export function OverviewView({
         user={user}
         onRunNetwork={onRunNetwork}
         onCreateNew={() => onNavigate("studio")}
+        onOpenCreator={onOpenCreator}
       />
     </div>
   );

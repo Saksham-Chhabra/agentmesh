@@ -1,9 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   Boxes,
   CheckCircle2,
+  Coins,
+  Copy,
   Edit3,
   Globe,
+  History,
+  Lock,
   Plus,
   Rocket,
   Trash2,
@@ -11,35 +15,74 @@ import {
   Archive,
   X,
 } from "lucide-react";
-import { api, ApiError, type StoredNetwork } from "../api";
+import { api, ApiError, formatCredits, type StoredAgent, type StoredNetwork } from "../api";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { ContextMenu, type ContextMenuState } from "./ContextMenu";
+import { HelpCard } from "./HelpCard";
 
 export function MyAgentsView({
   onCreateNew,
   onEdit,
   onTestInPlayground,
+  onToast,
 }: {
   onCreateNew: () => void;
   onEdit: (network: StoredNetwork) => void;
   onTestInPlayground: (slug: string) => void;
+  onToast?: (tone: "ok" | "error", msg: string) => void;
 }) {
+  const [tab, setTab] = useState<"networks" | "library">("networks");
   const [networks, setNetworks] = useState<StoredNetwork[]>([]);
+  const [agents, setAgents] = useState<StoredAgent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const [publishTarget, setPublishTarget] = useState<StoredNetwork | null>(null);
   const [versionInput, setVersionInput] = useState("1.0.0");
   const [docsInput, setDocsInput] = useState("");
   const [publishing, setPublishing] = useState(false);
 
+  // Version History / Diff Drawer
+  const [versionsTarget, setVersionsTarget] = useState<StoredNetwork | null>(null);
+  const [versions, setVersions] = useState<Awaited<ReturnType<typeof api.listVersions>>["versions"]>([]);
+  const [selectedVer, setSelectedVer] = useState<Awaited<ReturnType<typeof api.versionDetail>> | null>(null);
+
+  // ACL Manager
+  const [aclTarget, setAclTarget] = useState<StoredNetwork | null>(null);
+  const [acls, setAcls] = useState<Awaited<ReturnType<typeof api.listNetworkPermissions>>["permissions"]>([]);
+  const [aclEmail, setAclEmail] = useState("");
+  const [aclPerm, setAclPerm] = useState<"read" | "execute" | "manage">("execute");
+
+  // Pricing Plan Builder
+  const [pricingTarget, setPricingTarget] = useState<StoredNetwork | null>(null);
+  const [plans, setPlans] = useState<Awaited<ReturnType<typeof api.listPricingPlans>>["plans"]>([]);
+  const [planName, setPlanName] = useState("Standard");
+  const [planMode, setPlanMode] = useState<"free" | "per_invocation" | "usage_based" | "monthly_subscription">("per_invocation");
+  const [planBaseMicro, setPlanBaseMicro] = useState(100_000);
+  const [planInMicro, setPlanInMicro] = useState(0);
+  const [planOutMicro, setPlanOutMicro] = useState(0);
+  const [planToolMicro, setPlanToolMicro] = useState(0);
+  const [planAllowance, setPlanAllowance] = useState("");
+  const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
+  const [savingPlan, setSavingPlan] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<StoredNetwork | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+
+  // Reusable Agent Form
+  const [agentName, setAgentName] = useState("");
+  const [agentDisplay, setAgentDisplay] = useState("");
+  const [agentDesc, setAgentDesc] = useState("");
+  const [agentInst, setAgentInst] = useState("");
+
   async function load() {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.listNetworks();
-      setNetworks(res.networks);
+      const [nRes, aRes] = await Promise.all([api.listNetworks(), api.listAgents()]);
+      setNetworks(nRes.networks);
+      setAgents(aRes.agents);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load your agent networks.");
+      setError(err instanceof ApiError ? err.message : "Failed to load agents.");
     } finally {
       setLoading(false);
     }
@@ -49,90 +92,261 @@ export function MyAgentsView({
     void load();
   }, []);
 
-  async function remove(id: string) {
-    try {
-      await api.deleteNetwork(id);
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to delete network.");
+  async function openVersions(net: StoredNetwork) {
+    setVersionsTarget(net);
+    setSelectedVer(null);
+    const res = await api.listVersions(net.id);
+    setVersions(res.versions);
+    if (res.versions[0]) {
+      setSelectedVer(await api.versionDetail(net.id, res.versions[0].version));
     }
   }
 
-  async function unpublish(id: string) {
-    setError(null);
+  async function openAcl(net: StoredNetwork) {
+    setAclTarget(net);
+    const res = await api.listNetworkPermissions(net.id);
+    setAcls(res.permissions);
+  }
+
+  async function openPricing(net: StoredNetwork) {
+    setPricingTarget(net);
+    setEditingPlanId(null);
+    setPlanName("Standard");
+    setPlanMode(net.pricingMode === "subscription" ? "monthly_subscription" : net.pricingMode === "free_local" ? "free" : "per_invocation");
+    setPlanBaseMicro(net.priceMicrocredits || (net.pricingMode === "free_local" ? 0 : 100_000));
+    setPlanInMicro(0);
+    setPlanOutMicro(0);
+    setPlanToolMicro(0);
+    setPlanAllowance("");
+    const res = await api.listPricingPlans(net.id, true);
+    setPlans(res.plans);
+  }
+
+  async function createPlan(e: FormEvent) {
+    e.preventDefault();
+    if (!pricingTarget || !planName.trim()) return;
+    setSavingPlan(true);
+    const payload = {
+      name: planName.trim(),
+      billingMode: planMode,
+      basePriceMicrocredits: planMode === "free" ? 0 : Math.max(0, Math.trunc(planBaseMicro)),
+      per1kInputMicrocredits: planMode === "usage_based" ? Math.max(0, Math.trunc(planInMicro)) : 0,
+      per1kOutputMicrocredits: planMode === "usage_based" ? Math.max(0, Math.trunc(planOutMicro)) : 0,
+      toolCallMicrocredits: planMode === "free" ? 0 : Math.max(0, Math.trunc(planToolMicro)),
+      monthlyAllowanceInvocations:
+        planMode === "monthly_subscription" && planAllowance.trim()
+          ? Math.max(1, Math.trunc(Number(planAllowance)))
+          : null,
+    };
     try {
-      await api.unpublishNetwork(id);
-      setNotice("Network unpublished and removed from public WWAW manifest.");
+      if (editingPlanId) {
+        await api.updatePricingPlan(pricingTarget.id, editingPlanId, payload);
+        onToast?.("ok", `Pricing plan "${payload.name}" updated.`);
+      } else {
+        await api.createPricingPlan(pricingTarget.id, payload);
+        onToast?.("ok", `Pricing plan "${payload.name}" added.`);
+      }
+      setPlans((await api.listPricingPlans(pricingTarget.id, true)).plans);
+      setEditingPlanId(null);
+      setPlanName("");
+    } catch (err) {
+      onToast?.("error", err instanceof ApiError ? err.message : "Failed to save pricing plan.");
+    } finally {
+      setSavingPlan(false);
+    }
+  }
+
+  async function grantAcl(e: FormEvent) {
+    e.preventDefault();
+    if (!aclTarget || !aclEmail.trim()) return;
+    try {
+      await api.grantNetworkPermission(aclTarget.id, { email: aclEmail.trim(), permission: aclPerm });
+      setAclEmail("");
+      setAcls((await api.listNetworkPermissions(aclTarget.id)).permissions);
+      onToast?.("ok", "Permission granted.");
+    } catch (err) {
+      onToast?.("error", err instanceof ApiError ? err.message : "Failed to grant permission.");
+    }
+  }
+
+  async function createReusableAgent(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await api.createAgent({
+        name: agentName.trim(),
+        displayName: agentDisplay.trim(),
+        description: agentDesc.trim(),
+        instructions: agentInst.trim(),
+        command: "",
+        inputSchema: { type: "object", properties: {} },
+        modelTier: "caller_default",
+        timeoutSeconds: 60,
+        maxInvocations: 10,
+        privateContextPolicy: "deny_by_default",
+        privateContextKeys: [],
+        mcpToolRefs: [],
+        subAgentRefs: [],
+      });
+      setAgentName("");
+      setAgentDisplay("");
+      setAgentDesc("");
+      setAgentInst("");
+      onToast?.("ok", "Reusable agent saved.");
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to unpublish network.");
+      onToast?.("error", err instanceof ApiError ? err.message : "Failed to save agent.");
     }
   }
 
   async function handlePublish() {
     if (!publishTarget) return;
     setPublishing(true);
-    setError(null);
     try {
       const res = await api.publishNetwork(publishTarget.id, {
         version: versionInput.trim(),
         documentationMd: docsInput.trim() || undefined,
       });
-      setNotice(
+      onToast?.(
+        "ok",
         res.publicUrls
-          ? `Published ${publishTarget.slug}@${res.version.version} — live at ${res.publicUrls.manifest}`
-          : `Published private ${publishTarget.slug}@${res.version.version} (stored securely, never publicly exposed).`,
+          ? `Published ${publishTarget.slug}@${res.version.version}.`
+          : `Published private ${publishTarget.slug}@${res.version.version}.`,
       );
       setPublishTarget(null);
       setDocsInput("");
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Publish failed.");
+      onToast?.("error", err instanceof ApiError ? err.message : "Publish failed.");
     } finally {
       setPublishing(false);
     }
   }
 
   return (
-    <div className="animate-fade-in space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-zinc-100">My Agents</h1>
-          <p className="mt-1 text-sm text-zinc-400">
-            Manage drafts, publish immutable WWAW versions, and launch networks in the browser runtime.
+    <div className="animate-view-in space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-1.5">
+          <h1 className="display-title text-[28px] font-semibold text-[#f1f3f5]">My Agents</h1>
+          <p className="body-copy text-[14px] text-[#8b93a1]">
+            Manage networks, immutable versions, private ACLs, and your reusable agent library.
           </p>
         </div>
-        <button
-          onClick={onCreateNew}
-          className="btn-primary"
-        >
+        <button type="button" onClick={onCreateNew} className="btn-primary">
           <Plus className="h-4 w-4 -ml-0.5" /> New network
         </button>
+      </header>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06]">
+        <div className="flex gap-1">
+          <button
+            type="button"
+            onClick={() => setTab("networks")}
+            className={`border-b-2 px-3 py-2 text-[13px] font-medium ${
+              tab === "networks" ? "border-[#f1f3f5] text-[#f1f3f5]" : "border-transparent text-[#8b93a1]"
+            }`}
+          >
+            Networks ({networks.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("library")}
+            className={`border-b-2 px-3 py-2 text-[13px] font-medium ${
+              tab === "library" ? "border-[#f1f3f5] text-[#f1f3f5]" : "border-transparent text-[#8b93a1]"
+            }`}
+          >
+            Agent library ({agents.length})
+          </button>
+        </div>
+        <div className="pb-1.5 pr-1">
+          <HelpCard
+            title="Networks vs. Agent Library"
+            badge="Studio"
+            label="Quick guide"
+            body="A network is a publishable multi-agent graph (front_man + specialists + version + visibility). The agent library stores reusable single-agent templates you can import into any network. Right-click any network card for quick actions."
+          />
+        </div>
       </div>
 
       {error && (
-        <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
+        <div className="rounded-xl px-4 py-3 text-[13px] text-[#e8a3a3]" style={{ backgroundColor: "rgba(226,125,125,0.08)" }}>
           {error}
         </div>
       )}
-      {notice && (
-        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-300">
-          {notice}
-        </div>
-      )}
 
-      {!loading && networks.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-zinc-800 bg-zinc-950/60 p-10 text-center">
-          <Boxes className="mx-auto h-8 w-8 text-zinc-600" />
-          <div className="mt-3 text-sm font-medium text-zinc-200">No agent networks yet</div>
-          <p className="mt-1 text-xs text-zinc-500">
+      {tab === "library" ? (
+        <div className="space-y-5">
+          <form onSubmit={createReusableAgent} className="panel grid gap-3 rounded-xl p-5 sm:grid-cols-2">
+            <input
+              required
+              value={agentName}
+              onChange={(e) => setAgentName(e.target.value.replace(/[^a-zA-Z0-9_-]/g, ""))}
+              placeholder="handle (e.g. fact_checker)"
+              className="field-input font-mono"
+            />
+            <input
+              required
+              value={agentDisplay}
+              onChange={(e) => setAgentDisplay(e.target.value)}
+              placeholder="Display name"
+              className="field-input"
+            />
+            <input
+              value={agentDesc}
+              onChange={(e) => setAgentDesc(e.target.value)}
+              placeholder="Short description"
+              className="field-input sm:col-span-2"
+            />
+            <textarea
+              rows={2}
+              value={agentInst}
+              onChange={(e) => setAgentInst(e.target.value)}
+              placeholder="System instructions…"
+              className="field-input sm:col-span-2"
+            />
+            <div className="sm:col-span-2 flex justify-end">
+              <button type="submit" className="btn-primary">
+                Save reusable agent
+              </button>
+            </div>
+          </form>
+
+          <div className="panel divide-y divide-white/[0.06] overflow-hidden rounded-xl">
+            {agents.length === 0 ? (
+              <div className="px-5 py-6 text-[13px] text-[#8b93a1]">
+                No reusable agents saved yet. Create one above to import into any network in Studio.
+              </div>
+            ) : (
+              agents.map((a) => (
+                <div key={a.id} className="row-hover flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+                  <div className="space-y-0.5">
+                    <div className="font-mono text-[13px] font-medium text-[#f1f3f5]">{a.name}</div>
+                    <div className="text-[12px] text-[#8b93a1]">{a.description || a.displayName}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await api.deleteAgent(a.id);
+                      onToast?.("ok", `Deleted agent ${a.name}.`);
+                      await load();
+                    }}
+                    className="btn-secondary min-h-[32px] px-2.5 text-[12px]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Delete
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      ) : !loading && networks.length === 0 ? (
+        <div className="panel rounded-xl px-6 py-12 text-center">
+          <Boxes className="mx-auto h-8 w-8 text-[#6d7584]" />
+          <div className="mt-3 text-[15px] font-medium text-[#f1f3f5]">No agent networks yet</div>
+          <p className="mt-1 text-[13px] text-[#8b93a1]">
             Open Agent Studio to compose your first Neuro SAN-compatible multi-agent network.
           </p>
-          <button
-            onClick={onCreateNew}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
-          >
-            <Plus className="h-3.5 w-3.5" /> Create in Studio
+          <button type="button" onClick={onCreateNew} className="btn-secondary mt-4">
+            Create in Studio
           </button>
         </div>
       ) : (
@@ -142,47 +356,126 @@ export function MyAgentsView({
             return (
               <div
                 key={net.id}
-                className="flex flex-col justify-between rounded-xl border border-zinc-800/90 bg-zinc-950/70 p-5"
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  const manifestUrl = `${window.location.origin}/.well-known/agent-manifest.json`;
+                  setContextMenu({
+                    x: e.clientX,
+                    y: e.clientY,
+                    items: [
+                      {
+                        id: "studio",
+                        label: "Open in Studio",
+                        icon: <Edit3 className="h-3.5 w-3.5" />,
+                        action: () => onEdit(net),
+                      },
+                      ...(net.status === "published" && net.visibility !== "private"
+                        ? [
+                            {
+                              id: "playground",
+                              label: "Run in Playground",
+                              icon: <Globe className="h-3.5 w-3.5" />,
+                              action: () => onTestInPlayground(net.slug),
+                            },
+                          ]
+                        : []),
+                      {
+                        id: "publish",
+                        label: net.latestPublishedVersion ? "Publish new version" : "Publish network",
+                        icon: <Rocket className="h-3.5 w-3.5" />,
+                        disabled: !valid,
+                        hint: valid ? undefined : "fix issues",
+                        action: () => {
+                          setPublishTarget(net);
+                          setVersionInput(
+                            net.latestPublishedVersion ? bumpPatch(net.latestPublishedVersion) : "1.0.0",
+                          );
+                        },
+                      },
+                      {
+                        id: "pricing",
+                        label: "Pricing Plans",
+                        icon: <Coins className="h-3.5 w-3.5" />,
+                        action: () => void openPricing(net),
+                      },
+                      ...(net.latestPublishedVersion
+                        ? [
+                            {
+                              id: "versions",
+                              label: "Version History",
+                              icon: <History className="h-3.5 w-3.5" />,
+                              action: () => void openVersions(net),
+                            },
+                          ]
+                        : []),
+                      {
+                        id: "copy-manifest",
+                        label: "Copy manifest URL",
+                        icon: <Copy className="h-3.5 w-3.5" />,
+                        action: () => {
+                          void navigator.clipboard.writeText(manifestUrl).then(() => {
+                            onToast?.("ok", "Copied manifest URL.");
+                          });
+                        },
+                      },
+                      ...(net.status === "published"
+                        ? [
+                            {
+                              id: "unpublish",
+                              label: "Unpublish",
+                              icon: <Archive className="h-3.5 w-3.5" />,
+                              action: () => {
+                                void api.unpublishNetwork(net.id).then(async () => {
+                                  onToast?.("ok", "Network unpublished.");
+                                  await load();
+                                });
+                              },
+                            },
+                          ]
+                        : []),
+                      {
+                        id: "delete",
+                        label: "Delete network",
+                        icon: <Trash2 className="h-3.5 w-3.5" />,
+                        danger: true,
+                        dividerBefore: true,
+                        action: () => setDeleteTarget(net),
+                      },
+                    ],
+                  });
+                }}
+                className="panel panel-interactive flex flex-col justify-between rounded-xl p-5"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="text-sm font-semibold text-zinc-100">{net.title}</div>
-                      <div className="mt-0.5 font-mono text-[11px] text-indigo-300">{net.slug}</div>
+                      <div className="text-[14px] font-semibold text-[#f1f3f5]">{net.title}</div>
+                      <div className="mt-0.5 font-mono text-[12px] text-[#b4bac4]">{net.slug}</div>
                     </div>
-                    <span className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[10px] uppercase text-zinc-300">
+                    <span className="rounded bg-[#171a20] px-2 py-0.5 font-mono text-[12px] text-[#8b93a1]">
                       {net.visibility}
                     </span>
                   </div>
-                  <p className="mt-2 line-clamp-2 text-xs text-zinc-400">
+                  <p className="mt-2 line-clamp-2 text-[13px] text-[#8b93a1]">
                     {net.description || "No description."}
                   </p>
-                  <div className="mt-3 flex flex-wrap items-center gap-2 font-mono text-[10px] text-zinc-500">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 ${
-                        valid ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-300"
-                      }`}
-                    >
-                      {valid ? <CheckCircle2 className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
+                  <div className="mt-3 flex flex-wrap items-center gap-3 font-mono text-[12px] text-[#8b93a1]">
+                    <span className={`inline-flex items-center gap-1 ${valid ? "text-[#5cd68d]" : "text-[#d8a75c]"}`}>
+                      {valid ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}
                       {valid ? "valid" : "issues"}
                     </span>
-                    <span>status: {net.status}</span>
-                    {net.latestPublishedVersion && (
-                      <span className="text-indigo-300">v{net.latestPublishedVersion}</span>
-                    )}
-                    <span>front: {net.frontAgent ?? "—"}</span>
+                    <span>{net.status}</span>
+                    {net.latestPublishedVersion && <span className="text-[#f1f3f5]">v{net.latestPublishedVersion}</span>}
                   </div>
                 </div>
 
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/70 pt-3">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3">
                   <div className="flex flex-wrap gap-1.5">
-                    <button
-                      onClick={() => onEdit(net)}
-                      className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
-                    >
+                    <button type="button" onClick={() => onEdit(net)} className="btn-secondary min-h-[32px] px-2.5 text-[12px]">
                       <Edit3 className="h-3 w-3" /> Studio
                     </button>
                     <button
+                      type="button"
                       disabled={!valid}
                       onClick={() => {
                         setPublishTarget(net);
@@ -192,11 +485,21 @@ export function MyAgentsView({
                     >
                       <Rocket className="h-3 w-3" /> Publish
                     </button>
+                    {net.latestPublishedVersion && (
+                      <button type="button" onClick={() => void openVersions(net)} className="btn-secondary min-h-[32px] px-2.5 text-[12px]">
+                        <History className="h-3 w-3" /> Versions
+                      </button>
+                    )}
+                    {net.visibility !== "public" && (
+                      <button type="button" onClick={() => void openAcl(net)} className="btn-secondary min-h-[32px] px-2.5 text-[12px]">
+                        <Lock className="h-3 w-3" /> ACL
+                      </button>
+                    )}
+                    <button type="button" onClick={() => void openPricing(net)} className="btn-secondary min-h-[32px] px-2.5 text-[12px]">
+                      <Coins className="h-3 w-3" /> Pricing
+                    </button>
                     {net.status === "published" && net.visibility !== "private" && (
-                      <button
-                        onClick={() => onTestInPlayground(net.slug)}
-                        className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
-                      >
+                      <button type="button" onClick={() => onTestInPlayground(net.slug)} className="btn-secondary min-h-[32px] px-2.5 text-[12px]">
                         <Globe className="h-3 w-3" /> Run
                       </button>
                     )}
@@ -204,19 +507,27 @@ export function MyAgentsView({
                   <div className="flex gap-1">
                     {net.status === "published" && (
                       <button
-                        onClick={() => void unpublish(net.id)}
-                        className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs text-zinc-400 hover:text-amber-300"
-                        title="Unpublish"
+                        type="button"
+                        onClick={async () => {
+                          await api.unpublishNetwork(net.id);
+                          onToast?.("ok", "Network unpublished.");
+                          await load();
+                        }}
+                        className="p-1.5 text-[#8b93a1] hover:text-[#d8a75c]"
+                        data-tooltip="Unpublish"
+                        aria-label={`Unpublish ${net.slug}`}
                       >
-                        <Archive className="h-3.5 w-3.5" />
+                        <Archive className="h-4 w-4" />
                       </button>
                     )}
                     <button
-                      onClick={() => void remove(net.id)}
-                      className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs text-zinc-500 hover:text-rose-300"
-                      title="Delete"
+                      type="button"
+                      onClick={() => setDeleteTarget(net)}
+                      className="p-1.5 text-[#8b93a1] hover:text-[#e27d7d]"
+                      data-tooltip="Delete"
+                      aria-label={`Delete ${net.slug}`}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
                 </div>
@@ -226,54 +537,348 @@ export function MyAgentsView({
         </div>
       )}
 
+      {/* Publish Modal */}
       {publishTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="animate-fade-in w-full max-w-md rounded-xl border border-zinc-800 bg-[#0f1014] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
-              <h2 className="text-sm font-semibold text-zinc-100">
-                Publish {publishTarget.slug}
-              </h2>
-              <button onClick={() => setPublishTarget(null)} className="text-zinc-400 hover:text-zinc-100">
+        <div className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[6px]">
+          <div className="animate-modal-in panel w-full max-w-[440px] rounded-xl bg-[#121418]">
+            <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-4">
+              <h2 className="text-[15px] font-semibold text-[#f1f3f5]">Publish {publishTarget.slug}</h2>
+              <button type="button" onClick={() => setPublishTarget(null)} className="text-[#8b93a1]">
                 <X className="h-4 w-4" />
               </button>
             </div>
             <div className="space-y-4 p-5">
-              <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs text-zinc-400">
-                Visibility:{" "}
-                <strong className="font-mono uppercase text-zinc-200">{publishTarget.visibility}</strong>.{" "}
-                {publishTarget.visibility === "private"
-                  ? "Artifacts remain strictly in private DB storage and are never emitted to public manifests."
-                  : "Generates immutable network.json, agent-manifest.json, and links.json (when peers exist) served with CORS *."}
-              </div>
               <label className="block space-y-1">
-                <span className="text-xs font-medium text-zinc-400">Semver Version (immutable)</span>
-                <input
-                  value={versionInput}
-                  onChange={(e) => setVersionInput(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
-                />
+                <span className="text-[12px] text-[#8b93a1]">Immutable semver version</span>
+                <input value={versionInput} onChange={(e) => setVersionInput(e.target.value)} className="field-input font-mono" />
               </label>
               <label className="block space-y-1">
-                <span className="text-xs font-medium text-zinc-400">Documentation / Release Notes (optional)</span>
-                <textarea
-                  rows={3}
-                  value={docsInput}
-                  onChange={(e) => setDocsInput(e.target.value)}
-                  placeholder="Describe usage, expected inputs, and peer dependencies."
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100"
-                />
+                <span className="text-[12px] text-[#8b93a1]">Documentation (optional)</span>
+                <textarea rows={3} value={docsInput} onChange={(e) => setDocsInput(e.target.value)} className="field-input" />
               </label>
-              <button
-                onClick={() => void handlePublish()}
-                disabled={publishing || !versionInput.trim()}
-                className="btn-primary w-full disabled:opacity-50"
-              >
-                {publishing ? "Publishing..." : "Publish Immutable Version"}
+              <button type="button" onClick={() => void handlePublish()} disabled={publishing} className="btn-primary w-full disabled:opacity-50">
+                {publishing ? "Publishing…" : "Publish immutable version"}
               </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* Version History & Diff Viewer */}
+      {versionsTarget && (
+        <div className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[6px]">
+          <div className="animate-modal-in panel max-h-[85vh] w-full max-w-[760px] overflow-auto rounded-xl bg-[#121418]">
+            <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-4">
+              <h2 className="text-[15px] font-semibold text-[#f1f3f5]">
+                Versions · {versionsTarget.slug}
+              </h2>
+              <button type="button" onClick={() => setVersionsTarget(null)} className="text-[#8b93a1]">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid gap-4 p-5 md:grid-cols-12">
+              <div className="space-y-1.5 md:col-span-4">
+                {versions.map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={async () => setSelectedVer(await api.versionDetail(versionsTarget.id, v.version))}
+                    className={`w-full rounded-lg px-3 py-2 text-left font-mono text-[12px] ${
+                      selectedVer?.version === v.version ? "bg-[#1d2128] text-[#f1f3f5]" : "text-[#8b93a1] hover:bg-white/[0.04]"
+                    }`}
+                  >
+                    v{v.version}
+                  </button>
+                ))}
+              </div>
+              <div className="md:col-span-8">
+                {selectedVer && (
+                  <pre className="max-h-[420px] overflow-auto rounded-lg bg-[#0b0c0e] p-4 font-mono text-[12px] text-[#b4bac4]">
+                    {selectedVer.hoconSource}
+                  </pre>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pricing Plan Builder Modal */}
+      {pricingTarget && (
+        <div className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[6px]">
+          <div className="animate-modal-in panel max-h-[88vh] w-full max-w-[600px] overflow-auto rounded-xl bg-[#121418]">
+            <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-4">
+              <div>
+                <h2 className="text-[15px] font-semibold text-[#f1f3f5]">Pricing Plans · {pricingTarget.slug}</h2>
+                <p className="text-[12px] text-[#8b93a1]">1 MESH = 1,000,000 microcredits (integer ledger precision).</p>
+              </div>
+              <button type="button" onClick={() => setPricingTarget(null)} className="text-[#8b93a1]" aria-label="Close pricing dialog">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-5 p-5">
+              <form onSubmit={createPlan} className="space-y-3 rounded-lg bg-[#0e1013] p-4" style={{ boxShadow: "0 0 0 1px rgba(255,255,255,0.06)" }}>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="space-y-1">
+                    <span className="text-[12px] text-[#8b93a1]">Plan name</span>
+                    <input
+                      required
+                      minLength={2}
+                      value={planName}
+                      onChange={(e) => setPlanName(e.target.value)}
+                      placeholder="Pro Usage"
+                      className="field-input"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[12px] text-[#8b93a1]">Billing mode</span>
+                    <select
+                      value={planMode}
+                      onChange={(e) => setPlanMode(e.target.value as typeof planMode)}
+                      className="field-input"
+                    >
+                      <option value="free">free (local / zero cost)</option>
+                      <option value="per_invocation">per_invocation (flat per run)</option>
+                      <option value="usage_based">usage_based (base + per 1k tokens)</option>
+                      <option value="monthly_subscription">monthly_subscription</option>
+                    </select>
+                  </label>
+                </div>
+
+                {planMode !== "free" && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="space-y-1">
+                      <span className="text-[12px] text-[#8b93a1]">
+                        Base price (microcredits) · <span className="font-mono text-[#b4bac4]">{formatCredits(planBaseMicro)} MESH</span>
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={1000}
+                        value={planBaseMicro}
+                        onChange={(e) => setPlanBaseMicro(Math.max(0, Number(e.target.value)))}
+                        className="field-input font-mono"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[12px] text-[#8b93a1]">Per tool call (microcredits)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={1000}
+                        value={planToolMicro}
+                        onChange={(e) => setPlanToolMicro(Math.max(0, Number(e.target.value)))}
+                        className="field-input font-mono"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {planMode === "usage_based" && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="space-y-1">
+                      <span className="text-[12px] text-[#8b93a1]">Per 1k input tokens (microcredits)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={100}
+                        value={planInMicro}
+                        onChange={(e) => setPlanInMicro(Math.max(0, Number(e.target.value)))}
+                        className="field-input font-mono"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[12px] text-[#8b93a1]">Per 1k output tokens (microcredits)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={100}
+                        value={planOutMicro}
+                        onChange={(e) => setPlanOutMicro(Math.max(0, Number(e.target.value)))}
+                        className="field-input font-mono"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {planMode === "monthly_subscription" && (
+                  <label className="block space-y-1">
+                    <span className="text-[12px] text-[#8b93a1]">Monthly invocation allowance (optional)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={planAllowance}
+                      onChange={(e) => setPlanAllowance(e.target.value)}
+                      placeholder="Leave blank for unlimited"
+                      className="field-input font-mono"
+                    />
+                  </label>
+                )}
+
+                <div className="flex justify-end gap-2 pt-1">
+                  {editingPlanId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingPlanId(null);
+                        setPlanName("");
+                      }}
+                      className="btn-secondary"
+                    >
+                      Cancel edit
+                    </button>
+                  )}
+                  <button type="submit" disabled={savingPlan || !planName.trim()} className="btn-primary disabled:opacity-50">
+                    {savingPlan ? "Saving…" : editingPlanId ? "Save plan changes" : "Add pricing plan"}
+                  </button>
+                </div>
+              </form>
+
+              <div className="space-y-2">
+                <div className="text-[12px] font-medium text-[#b4bac4]">Plans ({plans.length})</div>
+                {plans.length === 0 ? (
+                  <p className="text-[13px] text-[#8b93a1]">No custom pricing plans created yet.</p>
+                ) : (
+                  <div className="divide-y divide-white/[0.06] rounded-lg bg-[#0e1013]" style={{ boxShadow: "0 0 0 1px rgba(255,255,255,0.06)" }}>
+                    {plans.map((p) => (
+                      <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[13px]">
+                        <div className={p.isActive === false ? "opacity-55" : ""}>
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium text-[#f1f3f5]">{p.name}</span>
+                            {p.isActive === false && (
+                              <span className="rounded bg-[#171a20] px-1.5 py-0.5 font-mono text-[11px] text-[#8b93a1]">
+                                inactive
+                              </span>
+                            )}
+                          </div>
+                          <div className="font-mono text-[12px] text-[#8b93a1]">
+                            {p.billingMode} · base {formatCredits(p.basePriceMicrocredits)} MESH
+                            {p.per1kInputMicrocredits > 0 ? ` · in ${p.per1kInputMicrocredits}/1k` : ""}
+                            {p.per1kOutputMicrocredits > 0 ? ` · out ${p.per1kOutputMicrocredits}/1k` : ""}
+                            {p.toolCallMicrocredits > 0 ? ` · tool ${p.toolCallMicrocredits}` : ""}
+                            {p.monthlyAllowanceInvocations ? ` · ${p.monthlyAllowanceInvocations}/mo` : ""}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingPlanId(p.id);
+                              setPlanName(p.name);
+                              setPlanMode(p.billingMode as typeof planMode);
+                              setPlanBaseMicro(p.basePriceMicrocredits);
+                              setPlanInMicro(p.per1kInputMicrocredits);
+                              setPlanOutMicro(p.per1kOutputMicrocredits);
+                              setPlanToolMicro(p.toolCallMicrocredits);
+                              setPlanAllowance(p.monthlyAllowanceInvocations ? String(p.monthlyAllowanceInvocations) : "");
+                            }}
+                            className="btn-secondary min-h-[28px] px-2 text-[12px]"
+                          >
+                            Edit
+                          </button>
+                          {p.isActive !== false ? (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await api.deactivatePricingPlan(pricingTarget.id, p.id);
+                                setPlans((await api.listPricingPlans(pricingTarget.id, true)).plans);
+                                onToast?.("ok", `Deactivated plan "${p.name}".`);
+                              }}
+                              className="btn-secondary min-h-[28px] px-2 text-[12px] text-[#e8a3a3]"
+                            >
+                              Deactivate
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await api.updatePricingPlan(pricingTarget.id, p.id, { isActive: true });
+                                setPlans((await api.listPricingPlans(pricingTarget.id, true)).plans);
+                                onToast?.("ok", `Reactivated plan "${p.name}".`);
+                              }}
+                              className="btn-secondary min-h-[28px] px-2 text-[12px] text-[#5cd68d]"
+                            >
+                              Reactivate
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Private Network ACL Modal */}
+      {aclTarget && (
+        <div className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[6px]">
+          <div className="animate-modal-in panel w-full max-w-[480px] rounded-xl bg-[#121418]">
+            <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-4">
+              <h2 className="text-[15px] font-semibold text-[#f1f3f5]">ACL · {aclTarget.slug}</h2>
+              <button type="button" onClick={() => setAclTarget(null)} className="text-[#8b93a1]">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-4 p-5">
+              <form onSubmit={grantAcl} className="flex gap-2">
+                <input
+                  type="email"
+                  required
+                  value={aclEmail}
+                  onChange={(e) => setAclEmail(e.target.value)}
+                  placeholder="user@domain.com"
+                  className="field-input flex-1"
+                />
+                <select value={aclPerm} onChange={(e) => setAclPerm(e.target.value as typeof aclPerm)} className="field-input w-28">
+                  <option value="read">read</option>
+                  <option value="execute">execute</option>
+                  <option value="manage">manage</option>
+                </select>
+                <button type="submit" className="btn-primary">Grant</button>
+              </form>
+              <div className="divide-y divide-white/[0.06]">
+                {acls.map((p) => (
+                  <div key={p.id} className="flex items-center justify-between py-2 text-[12px]">
+                    <span className="font-mono text-[#b4bac4]">
+                      {p.granteeEmail} · <strong className="text-[#f1f3f5]">{p.permission}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await api.revokeNetworkPermission(aclTarget.id, p.granteeUserId, p.permission);
+                        setAcls((await api.listNetworkPermissions(aclTarget.id)).permissions);
+                      }}
+                      className="text-[#8b93a1] hover:text-[#e27d7d]"
+                    >
+                      Revoke
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title={`Delete "${deleteTarget?.slug ?? ""}"?`}
+        description="This removes the network draft and stops serving it. Published versions and references will be deleted."
+        confirmLabel="Delete network"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          if (!target) return;
+          void api.deleteNetwork(target.id).then(async () => {
+            onToast?.("ok", `Deleted network "${target.slug}".`);
+            await load();
+          });
+        }}
+      />
+      <ContextMenu menu={contextMenu} onClose={() => setContextMenu(null)} />
     </div>
   );
 }

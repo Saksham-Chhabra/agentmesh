@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./lib/hover-intent.css";
 
 @theme {
   --font-sans: "Inter", "Segoe UI Variable Text", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -32,7 +33,55 @@
 :root {
   color-scheme: dark;
   --ease-out-sharp: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out-micro: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-micro: cubic-bezier(0.4, 0, 1, 1);
+  --ease-pop-micro: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ease-in-out-sharp: cubic-bezier(0.77, 0, 0.175, 1);
+
+  /* hover-intent runtime tokens aligned to AgentMesh anodized graphite */
+  --hi-ink: #f1f3f5;
+  --hi-bg: #0b0c0e;
+  --hi-surface: #14171c;
+  --hi-hover: rgba(255, 255, 255, 0.065);
+  --hi-radius: 10px;
+  --hi-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 4px 12px rgba(0, 0, 0, 0.45), 0 18px 40px -10px rgba(0, 0, 0, 0.68);
+}
+
+/* Global semantic cursors based on element role & state */
+@layer base {
+  button:not(:disabled),
+  a[href],
+  select:not(:disabled),
+  summary,
+  [role="button"]:not([aria-disabled="true"]),
+  [role="link"],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled,
+  textarea:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  input[type="text"],
+  input[type="email"],
+  input[type="password"],
+  input[type="url"],
+  input[type="search"],
+  input[type="number"],
+  input:not([type]),
+  textarea {
+    cursor: text;
+  }
+
+  [data-help-trigger] {
+    cursor: help;
+  }
 }
 
 html,
@@ -100,7 +149,8 @@ body {
 }
 
 .btn-primary:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.96);
+  transition-duration: 90ms;
 }
 
 .btn-secondary {
@@ -116,11 +166,30 @@ body {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  transition: background-color 150ms ease, box-shadow 150ms ease, transform 150ms var(--ease-out-sharp);
+  transition: background-color 150ms ease, box-shadow 150ms ease, transform 140ms var(--ease-out-micro);
 }
 
 .btn-secondary:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.96);
+  transition-duration: 90ms;
+}
+
+.chip-press {
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 120ms var(--ease-out-micro);
+}
+
+.chip-press:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.panel-interactive {
+  transition: box-shadow 180ms var(--ease-out-micro), background-color 180ms ease, transform 180ms var(--ease-out-micro);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .panel-interactive:hover {
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
+  }
 }
 
 @layer components {
@@ -170,11 +239,119 @@ body {
 }
 
 .nav-item {
-  transition: background-color 150ms ease, color 150ms ease;
+  position: relative;
+  transition: background-color 140ms ease, color 140ms ease, transform 120ms var(--ease-out-micro);
+}
+
+.nav-item::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 2.5px;
+  border-radius: 999px;
+  background-color: var(--color-ink-primary);
+  opacity: 0;
+  transform: scaleY(0.35);
+  transition: opacity 160ms var(--ease-out-micro), transform 200ms var(--ease-pop-micro);
+}
+
+.nav-item[data-active="true"]::before {
+  opacity: 1;
+  transform: scaleY(1);
 }
 
 .nav-item:active {
   background-color: rgba(255, 255, 255, 0.06);
+  transform: scale(0.985);
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes toastOut {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.95);
+  }
+}
+
+@keyframes toastProgress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes checkPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes modalOut {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes overlayOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+.animate-toast-in {
+  animation: toastIn 210ms var(--ease-out-micro) both;
+}
+
+.animate-toast-out {
+  animation: toastOut 150ms var(--ease-in-micro) both;
+}
+
+.animate-toast-progress {
+  transform-origin: left center;
+  animation: toastProgress linear forwards;
+}
+
+.animate-check-pop {
+  animation: checkPop 240ms var(--ease-pop-micro) both;
+}
+
+.animate-modal-out {
+  animation: modalOut 140ms var(--ease-in-micro) both;
+}
+
+.animate-overlay-out {
+  animation: overlayOut 140ms var(--ease-in-micro) both;
 }
 
 /* Modal & panel choreography */
@@ -221,17 +398,254 @@ body {
   animation: viewIn 220ms var(--ease-out-sharp) both;
 }
 
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin-slow {
+  animation: spinSlow 24s linear infinite;
+}
+
+.font-editorial {
+  font-family: "Oswald", "DIN Condensed", "Barlow Condensed", "Arial Narrow", "Impact", var(--font-sans);
+  letter-spacing: -0.025em;
+  line-height: 0.94;
+}
+
+@keyframes iconPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.65) translateY(8px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.08) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes dashTravel {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+@keyframes sparkPulse {
+  0%, 100% {
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    transform: scale(1.1) rotate(8deg);
+  }
+}
+
+@keyframes traceLineIn {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes drawConnector {
+  from {
+    stroke-dashoffset: 120;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes maskRevealUp {
+  0% {
+    opacity: 0;
+    transform: translateY(105%) skewY(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) skewY(0deg);
+  }
+}
+
+@keyframes wordSlideIn {
+  0% {
+    opacity: 0;
+    transform: translateY(65%);
+  }
+  16% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  82% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-65%);
+  }
+}
+
+@keyframes heroShowcaseIn {
+  0% {
+    opacity: 0;
+    transform: translateY(28px) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes cursorBlink {
+  0%, 45% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+@keyframes headerDrop {
+  from {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes starPopSpin {
+  0% {
+    opacity: 0;
+    transform: scale(0) rotate(-90deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.18) rotate(12deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.animate-mask-up {
+  display: inline-block;
+  animation: maskRevealUp 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes wordFadeSwap {
+  from {
+    opacity: 0;
+    transform: translateY(16%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-word-cycle {
+  display: inline-block;
+  animation: wordFadeSwap 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-hero-showcase {
+  animation: heroShowcaseIn 760ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-cursor-blink {
+  animation: cursorBlink 1s steps(1) infinite;
+}
+
+.animate-header-drop {
+  animation: headerDrop 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-star-pop {
+  animation: starPopSpin 720ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.animate-icon-pop {
+  animation: iconPop 520ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.animate-dash-travel {
+  animation: dashTravel 1.4s linear infinite;
+}
+
+.animate-spark-pulse {
+  animation: sparkPulse 4.5s ease-in-out infinite;
+}
+
+.animate-trace-line {
+  animation: traceLineIn 320ms var(--ease-out-sharp) both;
+}
+
+.animate-draw-connector {
+  stroke-dasharray: 120;
+  stroke-dashoffset: 120;
+  animation: drawConnector 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.motion-paused,
+.motion-paused *,
+.motion-paused *::before,
+.motion-paused *::after {
+  animation-play-state: paused !important;
+}
+
+/* Tiered Reduced Motion (WCAG 2.3.3 / C39):
+   - Backstop uses 0.01ms (never 0s) so animationend/transitionend events still fire.
+   - Tier 1 vestibular motion (spins, traveling dashes, 3D tilt, large slides) stops completely.
+   - Tier 2/3 subtle opacity & color/focus transitions stay crisp (<=150ms). */
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 150ms !important;
+    scroll-behavior: auto !important;
+  }
+  .animate-spin-slow,
+  .animate-dash-travel,
+  .animate-spark-pulse,
+  .animate-star-pop,
+  .animate-cursor-blink {
+    animation: none !important;
+  }
   .animate-modal-in,
   .animate-overlay-in,
-  .animate-view-in {
+  .animate-view-in,
+  .animate-icon-pop,
+  .animate-trace-line,
+  .animate-mask-up,
+  .animate-word-cycle,
+  .animate-hero-showcase,
+  .animate-header-drop {
+    transform: none !important;
+    animation: overlayIn 150ms ease both !important;
+  }
+  .animate-draw-connector {
+    stroke-dashoffset: 0 !important;
     animation: none !important;
   }
   .btn-primary,
   .btn-secondary,
   .nav-item,
   .field-input {
-    transition-duration: 0.01ms !important;
+    transition: opacity 150ms ease, background-color 150ms ease, box-shadow 150ms ease !important;
   }
 }
 

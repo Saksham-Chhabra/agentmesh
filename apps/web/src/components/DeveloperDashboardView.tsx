@@ -69,9 +69,33 @@ export function DeveloperDashboardView() {
           <div className="grid gap-5 lg:grid-cols-2">
             <section className="space-y-3">
               <h2 className="text-[15px] font-semibold text-[#f1f3f5]">Token Usage</h2>
-              <div className="panel grid grid-cols-2 divide-x divide-white/[0.06] overflow-hidden rounded-xl">
-                <Stat label="Input tokens" value={data.tokens.inputTokens.toLocaleString()} sub="Prompt tokens" />
-                <Stat label="Output tokens" value={data.tokens.outputTokens.toLocaleString()} sub="Completion tokens" />
+              <div className="panel space-y-3 rounded-xl p-5">
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <div className="text-[12px] text-[#8b93a1]">Input tokens</div>
+                    <div className="mt-1 font-mono text-[18px] font-medium tabular-nums text-[#f1f3f5]">
+                      {data.tokens.inputTokens.toLocaleString()}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[12px] text-[#8b93a1]">Output tokens</div>
+                    <div className="mt-1 font-mono text-[18px] font-medium tabular-nums text-[#b4bac4]">
+                      {data.tokens.outputTokens.toLocaleString()}
+                    </div>
+                  </div>
+                </div>
+                {data.tokens.inputTokens + data.tokens.outputTokens > 0 && (
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#1d2128]" role="img" aria-label="Input versus output token ratio">
+                    <div
+                      className="h-full bg-[#f1f3f5]"
+                      style={{
+                        width: `${Math.round(
+                          (data.tokens.inputTokens / (data.tokens.inputTokens + data.tokens.outputTokens)) * 100,
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                )}
               </div>
             </section>
 
