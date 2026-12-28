@@ -1,0 +1,27 @@
+{
+  "name": "agentmesh",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open agent marketplace and hosting infrastructure implementing the Worldwide Agentic Web MVP specification.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev:api": "npm --workspace=@agentmesh/api run dev",
+    "dev:web": "npm --workspace=@agentmesh/web run dev",
+    "build": "npm --workspace=@agentmesh/shared run build && npm --workspace=@agentmesh/db run build && npm --workspace=@agentmesh/model-router run build && npm --workspace=@agentmesh/browser-runtime run build && npm --workspace=@agentmesh/hosted-runtime run build && npm --workspace=@agentmesh/api run build && npm --workspace=@agentmesh/web run build",
+    "build:packages": "npm --workspace=@agentmesh/shared run build && npm --workspace=@agentmesh/db run build && npm --workspace=@agentmesh/model-router run build && npm --workspace=@agentmesh/browser-runtime run build && npm --workspace=@agentmesh/hosted-runtime run build",
+    "typecheck": "npm run build:packages && npm --workspace=@agentmesh/api run typecheck && npm --workspace=@agentmesh/web run typecheck",
+    "test": "npm --workspace=@agentmesh/shared run test && npm --workspace=@agentmesh/model-router run test && npm --workspace=@agentmesh/browser-runtime run test && npm --workspace=@agentmesh/hosted-runtime run test && npm --workspace=@agentmesh/api run test",
+    "db:migrate": "npm --workspace=@agentmesh/db run migrate"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "@types/node": "^22.13.4",
+    "tsx": "^4.19.3"
+  }
+}
