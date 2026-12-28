@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "00c33dde-b421-411b-a1bf-3621373f8f21",
+  "status": "current",
+  "command": "deliver",
+  "type": "sequence",
+  "input": "C:\\Users\\schha\\agentic-web\\docs\\archify\\sources\\request-flow.json",
+  "output": "C:\\Users\\schha\\agentic-web\\docs\\archify\\request-flow.html",
+  "specification": {
+    "sha256": "539732bee925a4edd22f391703cfc0fc62ddc1bbf8190bdc49fab4e4f552a1bd",
+    "bytes": 4154
+  },
+  "artifact": {
+    "sha256": "5c3809c79bdde435c5adef93356dad98b768858b0336f0463df95e15b8522581",
+    "bytes": 1213766
+  }
+}

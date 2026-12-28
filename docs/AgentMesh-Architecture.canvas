@@ -1,0 +1,207 @@
+{
+  "nodes": [
+    {
+      "id": "grp-client",
+      "type": "group",
+      "x": -480,
+      "y": -320,
+      "width": 360,
+      "height": 640,
+      "color": "5",
+      "label": "Client & Browser Runtime (Port 5173)"
+    },
+    {
+      "id": "grp-backend",
+      "type": "group",
+      "x": -40,
+      "y": -320,
+      "width": 440,
+      "height": 640,
+      "color": "4",
+      "label": "AgentMesh Backend (apps/backend)"
+    },
+    {
+      "id": "grp-external",
+      "type": "group",
+      "x": 480,
+      "y": -320,
+      "width": 360,
+      "height": 640,
+      "color": "2",
+      "label": "External Services & WWAW Peers"
+    },
+    {
+      "id": "node-ui",
+      "type": "text",
+      "x": -445,
+      "y": -250,
+      "width": 290,
+      "height": 150,
+      "color": "5",
+      "text": "### apps/web (React 19 + Vite)\n- Role-based nav (Consumer vs Developer vs Admin)\n- Studio (HOCON + Visual Graph + Schema Builder)\n- Playground (Browser & Hosted modes)\n- Marketplace, Billing, Dashboard, Integrations"
+    },
+    {
+      "id": "node-brt",
+      "type": "text",
+      "x": -445,
+      "y": -40,
+      "width": 290,
+      "height": 150,
+      "color": "6",
+      "text": "### packages/browser-runtime\n- Loads `agent-manifest.json` + `network.json`\n- Origin consent before cross-site fetch\n- Strips `sly_data` cross-origin by default\n- Runs free public networks with caller BYOK"
+    },
+    {
+      "id": "node-shared",
+      "type": "text",
+      "x": -445,
+      "y": 165,
+      "width": 290,
+      "height": 115,
+      "text": "### packages/shared\n- Zod schemas & RBAC permissions\n- Safe Neuro SAN HOCON compiler\n- Graph validator (cycles, depth, secrets)"
+    },
+    {
+      "id": "node-api",
+      "type": "text",
+      "x": 0,
+      "y": -250,
+      "width": 360,
+      "height": 170,
+      "color": "4",
+      "text": "### apps/backend/api (:4000)\n**Control Plane (Fastify 5)**\n- Auth (scrypt, HttpOnly cookies, API keys)\n- Email verify & password reset tokens\n- Studio drafts & immutable semver publish\n- Serves `/.well-known/agent-manifest.json`\n- Marketplace, Billing, Subscriptions, Payouts\n- MCP `tools/list` & `tools/call` proxy"
+    },
+    {
+      "id": "node-hosted",
+      "type": "text",
+      "x": 0,
+      "y": -25,
+      "width": 360,
+      "height": 145,
+      "color": "4",
+      "text": "### apps/backend/hosted-runtime (:4100)\n**Isolated Executor**\n- Accepts Browser Session OR `am_live_` API key\n- Enforces private ACLs & concurrency limits\n- Checks monthly subscription allowance\n- Atomic `reserve -> execute -> capture/release`\n- Accepts ephemeral `X-Byok-*` headers"
+    },
+    {
+      "id": "node-db",
+      "type": "text",
+      "x": 0,
+      "y": 175,
+      "width": 360,
+      "height": 110,
+      "color": "3",
+      "text": "### apps/backend/db\n- SQLite WAL (local dev) + Postgres DDL (prod)\n- Migrations `001` through `004`\n- Integer microcredits (`1 MESH = 1,000,000`)"
+    },
+    {
+      "id": "node-llm",
+      "type": "text",
+      "x": 515,
+      "y": -250,
+      "width": 290,
+      "height": 115,
+      "color": "2",
+      "text": "### LLM Inference Providers\n- Primary: `deepseek-flash`\n- Premium: `openai/gpt-oss-120b`\n- BYOK: Any OpenAI-compatible API"
+    },
+    {
+      "id": "node-stripe",
+      "type": "text",
+      "x": 515,
+      "y": -90,
+      "width": 290,
+      "height": 115,
+      "color": "2",
+      "text": "### Payments & Email\n- Hackathon: `PAYMENT_MODE=simulated`\n- Prod: Stripe Checkout + HMAC webhooks\n- Email: `dev_outbox` (dev) / Resend (prod)"
+    },
+    {
+      "id": "node-mcp",
+      "type": "text",
+      "x": 515,
+      "y": 70,
+      "width": 290,
+      "height": 95,
+      "color": "1",
+      "text": "### Remote MCP Servers\n- JSON-RPC `tools/list` & `tools/call`\n- SSRF-checked, allowlist + write confirm"
+    },
+    {
+      "id": "node-peer",
+      "type": "text",
+      "x": 515,
+      "y": 200,
+      "width": 290,
+      "height": 85,
+      "color": "6",
+      "text": "### External WWAW Websites\n- Cross-origin `agent-manifest.json`\n- Linked via `links.json` (`peer:<alias>`)"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "fromNode": "node-ui",
+      "fromSide": "right",
+      "toNode": "node-api",
+      "toSide": "left",
+      "label": "REST + Cookies"
+    },
+    {
+      "id": "e2",
+      "fromNode": "node-ui",
+      "fromSide": "right",
+      "toNode": "node-hosted",
+      "toSide": "left",
+      "label": "Bearer / am_live_"
+    },
+    {
+      "id": "e3",
+      "fromNode": "node-ui",
+      "fromSide": "bottom",
+      "toNode": "node-brt",
+      "toSide": "top",
+      "label": "Public runs"
+    },
+    {
+      "id": "e4",
+      "fromNode": "node-api",
+      "fromSide": "bottom",
+      "toNode": "node-db",
+      "toSide": "left",
+      "label": "SQL"
+    },
+    {
+      "id": "e5",
+      "fromNode": "node-hosted",
+      "fromSide": "bottom",
+      "toNode": "node-db",
+      "toSide": "top",
+      "label": "Atomic ledger"
+    },
+    {
+      "id": "e6",
+      "fromNode": "node-hosted",
+      "fromSide": "right",
+      "toNode": "node-llm",
+      "toSide": "left",
+      "label": "Model Router"
+    },
+    {
+      "id": "e7",
+      "fromNode": "node-api",
+      "fromSide": "right",
+      "toNode": "node-stripe",
+      "toSide": "left",
+      "label": "Checkout & Mail"
+    },
+    {
+      "id": "e8",
+      "fromNode": "node-api",
+      "fromSide": "right",
+      "toNode": "node-mcp",
+      "toSide": "left",
+      "label": "tools/list & call"
+    },
+    {
+      "id": "e9",
+      "fromNode": "node-brt",
+      "fromSide": "right",
+      "toNode": "node-peer",
+      "toSide": "left",
+      "label": "Consent-gated CORS"
+    }
+  ]
+}

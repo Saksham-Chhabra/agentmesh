@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "dataflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\schha\\agentic-web\\docs\\archify\\sources\\billing-dataflow.json",
+    "sha256": "493272ccb2ded22661236875c59246b49b697f58f483ba72cc4ce3b3a9e59ba2",
+    "bytes": 3398
+  },
+  "artifact": {
+    "path": "C:\\Users\\schha\\agentic-web\\docs\\archify\\billing-dataflow.html",
+    "sha256": "d4555107d7c1289700b7b77cff05f7cbdbd3738bc6d3d6f1a728d6186ebf9d6e",
+    "bytes": 1211492
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\schha\\agentic-web\\docs\\archify\\billing-dataflow.finalize.json",
+    "summaryReceipt": "C:\\Users\\schha\\agentic-web\\docs\\archify\\billing-dataflow.finalize-summary.json",
+    "browserCheckReceipt": "C:\\Users\\schha\\agentic-web\\docs\\archify\\billing-dataflow.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.4.0",
+    "availableVersion": "3.4.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-28T15:03:20.630Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 7038,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

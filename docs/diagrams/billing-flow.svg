@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 340" width="1120" height="340" font-family="Inter, system-ui, -apple-system, sans-serif">
+  <defs>
+    <marker id="b1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8b93a1"/>
+    </marker>
+    <marker id="b2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#5cd68d"/>
+    </marker>
+    <marker id="b3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e27d7d"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="340" fill="#0b0c0e"/>
+  <text x="36" y="40" fill="#f1f3f5" font-size="19" font-weight="600">Credit Ledger, Execution Billing &amp; Payout Flow</text>
+  <text x="36" y="62" fill="#8b93a1" font-size="13">All balances are integer microcredits (1 MESH = 1,000,000 microcredits) managed strictly on the backend.</text>
+
+  <!-- Step 1 -->
+  <rect x="36" y="106" width="210" height="106" rx="10" fill="#121418" stroke="#8db3d1" stroke-width="1.4"/>
+  <text x="54" y="134" fill="#8db3d1" font-size="11.5" font-weight="600">1. TOP UP WALLET</text>
+  <text x="54" y="158" fill="#f1f3f5" font-size="13" font-weight="600">Buy Mesh Credits</text>
+  <text x="54" y="178" fill="#8b93a1" font-size="11.5">Dev: PAYMENT_MODE=simulated</text>
+  <text x="54" y="196" fill="#8b93a1" font-size="11.5">Prod: Stripe + HMAC webhook</text>
+
+  <!-- Step 2 -->
+  <rect x="294" y="106" width="210" height="106" rx="10" fill="#121418" stroke="rgba(255,255,255,0.18)" stroke-width="1.4"/>
+  <text x="312" y="134" fill="#b4bac4" font-size="11.5" font-weight="600">2. PRE-FLIGHT CHECK</text>
+  <text x="312" y="158" fill="#f1f3f5" font-size="13" font-weight="600">Allowance or Hold</text>
+  <text x="312" y="178" fill="#8b93a1" font-size="11.5">Active subscription? Decrement 1</text>
+  <text x="312" y="196" fill="#8b93a1" font-size="11.5">Else: reserveCredits() atomically</text>
+
+  <!-- Step 3 -->
+  <rect x="552" y="106" width="210" height="106" rx="10" fill="#121418" stroke="#5cd68d" stroke-width="1.4"/>
+  <text x="570" y="134" fill="#5cd68d" font-size="11.5" font-weight="600">3. RUN SUCCEEDS</text>
+  <text x="570" y="158" fill="#f1f3f5" font-size="13" font-weight="600">Capture &amp; Split</text>
+  <text x="570" y="178" fill="#8b93a1" font-size="11.5">85% → Creator wallet</text>
+  <text x="570" y="196" fill="#8b93a1" font-size="11.5">15% → Platform commission</text>
+
+  <!-- Step 4 -->
+  <rect x="810" y="106" width="274" height="106" rx="10" fill="#121418" stroke="#d8a75c" stroke-width="1.4"/>
+  <text x="828" y="134" fill="#d8a75c" font-size="11.5" font-weight="600">4. CREATOR PAYOUT</text>
+  <text x="828" y="158" fill="#f1f3f5" font-size="13" font-weight="600">Request → Admin Review</text>
+  <text x="828" y="178" fill="#8b93a1" font-size="11.5">Debited immediately on request</text>
+  <text x="828" y="196" fill="#8b93a1" font-size="11.5">Paid = done · Rejected = auto-refund</text>
+
+  <!-- Failure branch -->
+  <rect x="552" y="242" width="210" height="64" rx="10" fill="#121418" stroke="#e27d7d" stroke-width="1.4"/>
+  <text x="570" y="268" fill="#e8a3a3" font-size="11.5" font-weight="600">RUN FAILS / TIMEOUT</text>
+  <text x="570" y="288" fill="#8b93a1" font-size="12">releaseReservation() → $0 charged</text>
+
+  <line x1="246" y1="159" x2="292" y2="159" stroke="#8b93a1" stroke-width="1.6" marker-end="url(#b1)"/>
+  <line x1="504" y1="159" x2="550" y2="159" stroke="#5cd68d" stroke-width="1.6" marker-end="url(#b2)"/>
+  <line x1="762" y1="159" x2="808" y2="159" stroke="#8b93a1" stroke-width="1.6" marker-end="url(#b1)"/>
+  <path d="M 399 212 L 399 274 L 550 274" fill="none" stroke="#e27d7d" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#b3)"/>
+</svg>

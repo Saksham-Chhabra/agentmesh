@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "87eee703-0e1d-4f3d-b18f-84e958728b17",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "C:\\Users\\schha\\agentic-web\\docs\\archify\\sources\\agentmesh-architecture.json",
+  "output": "C:\\Users\\schha\\agentic-web\\docs\\archify\\agentmesh-architecture.html",
+  "specification": {
+    "sha256": "3d88165a8fa64cfbfbe7ecfdbce7b4da9d18196103d7c31bfe30146e5888c3ea",
+    "bytes": 8023
+  },
+  "artifact": {
+    "sha256": "94a5ab6f3ecbee055c1c14b1bcae1347bb66d9962ea55c37dfc3b3f4924b16e6",
+    "bytes": 1238957
+  }
+}

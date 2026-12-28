@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "Credits, Metering & Payout Dataflow",
+    "locale": "en",
+    "output": "docs/archify/billing-dataflow.html",
+    "quality_profile": "showcase",
+    "parentHref": "agentmesh-architecture.html"
+  },
+  "stages": [
+    { "label": "Payment Input" },
+    { "label": "Verification" },
+    { "label": "Ledger Hold" },
+    { "label": "Settlement" },
+    { "label": "Outputs" }
+  ],
+  "nodes": [
+    { "id": "checkout", "type": "frontend", "label": "Credit Checkout", "sublabel": "Stripe / simulated", "stage": 0 },
+    { "id": "exec_req", "type": "frontend", "label": "Paid Run Request", "sublabel": "Hosted /v1/execute", "stage": 0 },
+    { "id": "hmac", "type": "security", "label": "HMAC Verify", "sublabel": "Raw body sig check", "stage": 1 },
+    { "id": "sub_check", "type": "security", "label": "Allowance Gate", "sublabel": "Subscription or balance", "stage": 1 },
+    { "id": "reserve", "type": "backend", "label": "Reserve Hold", "sublabel": "Atomic microcredits", "stage": 2 },
+    { "id": "wallet_db", "type": "database", "label": "Credit Ledger", "sublabel": "wallets + tx + orders", "stage": 3 },
+    { "id": "split", "type": "backend", "label": "Fee Splitter", "sublabel": "1500 bps default", "stage": 2 },
+    { "id": "earnings", "type": "database", "label": "Creator Earnings", "sublabel": "gross / fee / net", "stage": 3 },
+    { "id": "payouts", "type": "backend", "label": "Payout Review", "sublabel": "Approve or refund", "stage": 4 },
+    { "id": "receipt", "type": "backend", "label": "Usage Receipt", "sublabel": "tokens + µMESH", "stage": 4 }
+  ],
+  "flows": [
+    { "id": "f1", "from": "checkout", "to": "hmac", "label": "Stripe event", "variant": "security" },
+    { "id": "f2", "from": "hmac", "to": "wallet_db", "label": "Idempotent topup", "variant": "emphasis" },
+    { "id": "f3", "from": "exec_req", "to": "sub_check", "label": "User + slug", "variant": "emphasis" },
+    { "id": "f4", "from": "sub_check", "to": "reserve", "label": "Hold amount", "variant": "security" },
+    { "id": "f5", "from": "reserve", "to": "wallet_db", "label": "Lock balance", "variant": "emphasis" },
+    { "id": "f6", "from": "reserve", "to": "split", "label": "Captured cost", "variant": "emphasis" },
+    { "id": "f7", "from": "split", "to": "earnings", "label": "85% net / 15% fee", "variant": "emphasis" },
+    { "id": "f8", "from": "split", "to": "receipt", "label": "JSON billing obj", "variant": "dashed" },
+    { "id": "f9", "from": "earnings", "to": "payouts", "label": "Payout request", "variant": "dashed" },
+    { "id": "f10", "from": "payouts", "to": "wallet_db", "label": "Reject = refund", "variant": "security" }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Integer Microcredits",
+      "items": [
+        "1 MESH = 1,000,000 integer microcredits — prevents floating-point rounding drift across splits and refunds.",
+        "Provider cost (micro-USD) is recorded in token_usage_records separately from billed Mesh Credits."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Non-Prod Simulated Mode",
+      "items": [
+        "PAYMENT_MODE=simulated marks orders with provider=simulated_hackathon and is hard-disabled when NODE_ENV=production.",
+        "A publishable pk_ key in STRIPE_SECRET_KEY is caught explicitly and reported unavailable."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "workflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\schha\\agentic-web\\docs\\archify\\sources\\load-and-limits.json",
+    "sha256": "b2c5338ea3c533e9d0f05e976cce4473c0d7d14e80994c26f05a6894422d9d01",
+    "bytes": 4608
+  },
+  "artifact": {
+    "path": "C:\\Users\\schha\\agentic-web\\docs\\archify\\load-and-limits.html",
+    "sha256": "7ae258f1b8b5ced81ae6eed34036617e844f875c770b629734b0b23a9919d966",
+    "bytes": 1220943
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\schha\\agentic-web\\docs\\archify\\load-and-limits.finalize.json",
+    "summaryReceipt": "C:\\Users\\schha\\agentic-web\\docs\\archify\\load-and-limits.finalize-summary.json",
+    "browserCheckReceipt": "C:\\Users\\schha\\agentic-web\\docs\\archify\\load-and-limits.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.4.0",
+    "availableVersion": "3.4.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-28T15:03:20.630Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 9464,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

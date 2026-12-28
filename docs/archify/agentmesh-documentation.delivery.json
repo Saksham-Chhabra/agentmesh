@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "57ded8e4-feeb-4ab2-a113-60353f6f88b8",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "C:\\Users\\schha\\agentic-web\\docs\\archify\\sources\\agentmesh-documentation.archify.md",
+  "output": "C:\\Users\\schha\\agentic-web\\docs\\archify\\agentmesh-documentation.html",
+  "specification": {
+    "sha256": "82a4d291584f61ea4b93e4a4eabcdf47c10b2f7f1f3fcad78c05b217ad62b121",
+    "bytes": 9741
+  },
+  "artifact": {
+    "sha256": "086759181d01907c90232982cf82656d41323e56727a9a815bfa723ab1a5c634",
+    "bytes": 1436254
+  },
+  "explainer": {
+    "preparedSha256": "d7180ec55add6be08105201add147aab7f025dc67dbb228cd5507dda994794a6",
+    "dependencies": [
+      {
+        "kind": "diagram-spec",
+        "id": "overview-map",
+        "inline": true,
+        "sha256": "fc1c8bc5dc1a46f4c538d44eabaff480cf4fc767fabe4de5d58067eb60e80262",
+        "bytes": 2263
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "core-seq",
+        "inline": true,
+        "sha256": "3425fe527efa01a3aebee3f60d7975efac64a8820dea743a4c7fe6ad8db58b79",
+        "bytes": 1784
+      }
+    ]
+  }
+}

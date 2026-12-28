@@ -1,0 +1,24 @@
+1. phase 9 written under operational
+2. ui problem when right tab content is big enough then also left tab should not scroll
+3.maybe use different ui for consumer and developer, remove unecessary tabs for example in consumer instead of my agents there should be a tab for public agents or paid agents
+4. .well-known/agent-manifest.json where is this file
+5. this projet is hacakthon project for now and the payments must be simulated
+6. proper popups when revoking a session or log outs
+7. what is the use of adding api key in account and session tab?
+8. what are these : Private Context (sly_data) Policy
+deny_by_default (strict)
+Allowed sly_data Keys (comma-separated)
+
+Activation Command
+Begin orchestration and produce a structured final answer.
+MCP Tool Refs (comma-separated)
+
+Cross-origin peer links (links.json)
+
+explain properly 
+
+9. fix the uiux  visual network graph ( the dragging and droppings are not connecting properly )
+10. unable to edit properties (like name and description) of an agent when added through structured editor
+11. will the question go through each subagent or will the answer of the previous subagent go to the next or how does that work 
+12. what is networks tab in admin account 
+13 instead of dummy diagrams, use actual diagrams using something like obsidian or some tool in architecture docs

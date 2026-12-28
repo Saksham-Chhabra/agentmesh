@@ -1,0 +1,173 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "erd",
+  "quality": "standard",
+  "specification": {
+    "path": "C:\\Users\\schha\\agentic-web\\docs\\archify\\sources\\database-schema.json",
+    "sha256": "15be58a6e036b1eecf0198ea66c44472bbcb007708663a4f0dba74f975c2c60b",
+    "bytes": 9861
+  },
+  "artifact": {
+    "path": "C:\\Users\\schha\\agentic-web\\docs\\archify\\database-schema.html",
+    "sha256": "fb88e3edff9dcdb33deea704efac72637e31a59621229d346b94646f05bdcfee",
+    "bytes": 1269127
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\schha\\agentic-web\\docs\\archify\\database-schema.finalize.json",
+    "summaryReceipt": "C:\\Users\\schha\\agentic-web\\docs\\archify\\database-schema.finalize-summary.json",
+    "browserCheckReceipt": "C:\\Users\\schha\\agentic-web\\docs\\archify\\database-schema.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.4.0",
+    "availableVersion": "3.4.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-28T15:03:20.630Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 7065,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "routesOverSuggestedBends": 7
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [],
+      "detours": [
+        {
+          "relationship": {
+            "id": "r2",
+            "from": "user_api_keys",
+            "to": "users",
+            "label": "owns",
+            "collectionIndex": 1,
+            "artifactIndex": 2
+          },
+          "bends": 3,
+          "stretch": 1.107,
+          "directCorridorBlockers": [
+            {
+              "id": "sessions",
+              "label": "sessions",
+              "box": [
+                32,
+                274,
+                240,
+                136
+              ]
+            }
+          ]
+        },
+        {
+          "relationship": {
+            "id": "r6",
+            "from": "credit_wallets",
+            "to": "users",
+            "label": "1:1 wallet",
+            "collectionIndex": 5,
+            "artifactIndex": 6
+          },
+          "bends": 4,
+          "stretch": 1.163
+        },
+        {
+          "relationship": {
+            "id": "r7",
+            "from": "credit_reservations",
+            "to": "users",
+            "label": "holds",
+            "collectionIndex": 6,
+            "artifactIndex": 7
+          },
+          "bends": 3,
+          "stretch": 1.052
+        },
+        {
+          "relationship": {
+            "id": "r8",
+            "from": "payment_orders",
+            "to": "users",
+            "label": "purchases",
+            "collectionIndex": 7,
+            "artifactIndex": 8
+          },
+          "bends": 3,
+          "stretch": 1.044
+        },
+        {
+          "relationship": {
+            "id": "r10",
+            "from": "execution_logs",
+            "to": "networks",
+            "label": "executes",
+            "collectionIndex": 9,
+            "artifactIndex": 10
+          },
+          "bends": 4,
+          "stretch": 1.139,
+          "directCorridorBlockers": [
+            {
+              "id": "credit_wallets",
+              "label": "credit_wallets",
+              "box": [
+                745,
+                40,
+                265,
+                116
+              ]
+            }
+          ]
+        },
+        {
+          "relationship": {
+            "id": "r11",
+            "from": "creator_earnings",
+            "to": "networks",
+            "label": "earns from",
+            "collectionIndex": 10,
+            "artifactIndex": 11
+          },
+          "bends": 3,
+          "stretch": 1
+        },
+        {
+          "relationship": {
+            "id": "r12",
+            "from": "audit_logs",
+            "to": "users",
+            "label": "records",
+            "collectionIndex": 11,
+            "artifactIndex": 12
+          },
+          "bends": 3,
+          "stretch": 1.033
+        }
+      ],
+      "truncated": false
+    },
+    "repair": "Advisory only: this mode places or routes these relationships itself. Report them; do not remove relationships or meaning to reduce crossings."
+  }
+}

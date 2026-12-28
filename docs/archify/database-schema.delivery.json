@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "b4a98fc0-54b7-4f6c-8d2c-e761465d6fff",
+  "status": "current",
+  "command": "deliver",
+  "type": "erd",
+  "input": "C:\\Users\\schha\\agentic-web\\docs\\archify\\sources\\database-schema.json",
+  "output": "C:\\Users\\schha\\agentic-web\\docs\\archify\\database-schema.html",
+  "specification": {
+    "sha256": "15be58a6e036b1eecf0198ea66c44472bbcb007708663a4f0dba74f975c2c60b",
+    "bytes": 9861
+  },
+  "artifact": {
+    "sha256": "fb88e3edff9dcdb33deea704efac72637e31a59621229d346b94646f05bdcfee",
+    "bytes": 1269127
+  }
+}

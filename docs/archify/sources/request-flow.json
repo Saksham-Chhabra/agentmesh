@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "AgentMesh End-to-End Request Flows",
+    "locale": "en",
+    "output": "docs/archify/request-flow.html",
+    "quality_profile": "showcase",
+    "parentHref": "agentmesh-architecture.html"
+  },
+  "participants": [
+    { "id": "user", "type": "external", "label": "Caller", "sublabel": "Browser / CLI" },
+    { "id": "web", "type": "frontend", "label": "Web + Runtime", "sublabel": "React + WWAW" },
+    { "id": "hosted", "type": "backend", "label": "Hosted RT", "sublabel": "Fastify :4100" },
+    { "id": "api", "type": "backend", "label": "API", "sublabel": "Fastify :4000" },
+    { "id": "db", "type": "database", "label": "SQLite WAL", "sublabel": "Ledger + ACL" },
+    { "id": "llm", "type": "cloud", "label": "LLM / Peer", "sublabel": "OpenAI-compat" },
+    { "id": "stripe", "type": "external", "label": "Stripe", "sublabel": "Webhook" }
+  ],
+  "segments": [
+    { "from": 162, "to": 318, "label": "1. Browser-local WWAW execution (0 Mesh Credits)" },
+    { "from": 330, "to": 548, "label": "2. Authenticated hosted paid execution" },
+    { "from": 560, "to": 680, "label": "3. Stripe Checkout & verified credit top-up" }
+  ],
+  "messages": [
+    { "id": "b1", "from": "user", "to": "web", "y": 184, "label": "Run public slug", "variant": "emphasis" },
+    { "id": "b2", "from": "web", "to": "api", "y": 212, "label": "GET /.well-known/agent-manifest.json" },
+    { "id": "b3", "from": "api", "to": "web", "y": 240, "label": "Manifest + CORS *", "variant": "return" },
+    { "id": "b4", "from": "web", "to": "llm", "y": 272, "label": "Direct BYOK stream (sly_data stripped)", "variant": "security" },
+    { "id": "b5", "from": "llm", "to": "web", "y": 300, "label": "SSE token deltas", "variant": "return" },
+
+    { "id": "h1", "from": "user", "to": "hosted", "y": 356, "label": "POST /v1/execute (Bearer am_live_)", "variant": "emphasis" },
+    { "id": "h2", "from": "hosted", "to": "db", "y": 384, "label": "Verify key hash, ACL & active slot" },
+    { "id": "h3", "from": "db", "to": "hosted", "y": 412, "label": "Authorized + reservation hold", "variant": "return" },
+    { "id": "h4", "from": "hosted", "to": "llm", "y": 444, "label": "POST /chat/completions (AbortSignal)", "variant": "emphasis" },
+    { "id": "h5", "from": "llm", "to": "hosted", "y": 472, "label": "Output + token usage (or 5xx -> release)", "variant": "return" },
+    { "id": "h6", "from": "hosted", "to": "db", "y": 502, "label": "Capture credits, split 15% fee, log run" },
+    { "id": "h7", "from": "hosted", "to": "user", "y": 530, "label": "200 JSON + billing receipt", "variant": "return" },
+
+    { "id": "s1", "from": "web", "to": "api", "y": 586, "label": "POST /api/v1/billing/checkout", "variant": "emphasis" },
+    { "id": "s2", "from": "api", "to": "stripe", "y": 614, "label": "Create Checkout Session" },
+    { "id": "s3", "from": "stripe", "to": "api", "y": 642, "label": "Webhook + Stripe-Signature HMAC", "variant": "security" },
+    { "id": "s4", "from": "api", "to": "db", "y": 672, "label": "Idempotent topup (stripe:<eventId>)" }
+  ],
+  "activations": [
+    { "participant": "web", "from": 184, "to": 306, "type": "frontend" },
+    { "participant": "hosted", "from": 356, "to": 536, "type": "backend" },
+    { "participant": "db", "from": 384, "to": 418, "type": "database" },
+    { "participant": "llm", "from": 444, "to": 478, "type": "cloud" },
+    { "participant": "api", "from": 586, "to": 676, "type": "backend" }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Zero Double Charging",
+      "items": [
+        "Paid runs reserve credits before calling the LLM and release the hold automatically on timeout or upstream HTTP 5xx.",
+        "Stripe webhooks dedupe on idempotency_key = stripe:<event.id> inside an immediate SQLite transaction."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Failure & 401/402/429 Exits",
+      "items": [
+        "Missing/revoked Bearer keys return 401 before touching any network row.",
+        "Over concurrency (activeExecutions >= 16) returns 429; insufficient balance returns 402."
+      ]
+    }
+  ]
+}

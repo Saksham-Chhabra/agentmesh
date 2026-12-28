@@ -1,0 +1,118 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Load Handling, Rate Limits & Safety Guards",
+    "locale": "en",
+    "output": "docs/archify/load-and-limits.html",
+    "quality_profile": "showcase",
+    "parentHref": "agentmesh-architecture.html"
+  },
+  "layout": { "mode": "auto" },
+  "lanes": [
+    { "id": "edge", "label": "Edge & Rate Limits" },
+    { "id": "exec", "label": "Runtime & Budgets" },
+    { "id": "store", "label": "Storage & Settlement" },
+    { "id": "fail", "label": "Rejections & Recovery", "variant": "exception" }
+  ],
+  "mainPath": ["ingress", "ratelimit", "concurrency", "budget", "upstream", "settle"],
+  "nodes": [
+    {
+      "id": "ingress",
+      "lane": "edge",
+      "type": "frontend",
+      "label": "HTTP Ingress",
+      "sublabel": "1 MB API / 512 KB RT"
+    },
+    {
+      "id": "ratelimit",
+      "lane": "edge",
+      "type": "security",
+      "label": "Rate Limiter",
+      "sublabel": "120 API · 60 RT / min",
+      "detail": "Configured via @fastify/rate-limit: 120 req/min on Control Plane API (20 req/min on auth login/register/verify/reset), and 60 req/min on Hosted Runtime."
+    },
+    {
+      "id": "concurrency",
+      "lane": "exec",
+      "type": "security",
+      "label": "Concurrency Gate",
+      "sublabel": "maxConcurrent = 16",
+      "detail": "In-memory activeExecutions counter per Hosted Runtime process. Protects upstream LLM spend and memory spikes; rejects excess bursts immediately with HTTP 429."
+    },
+    {
+      "id": "budget",
+      "lane": "exec",
+      "type": "backend",
+      "label": "Budget & Timeout",
+      "sublabel": "AbortSignal + caps",
+      "detail": "Hosted Runtime enforces network max_execution_seconds (default 60s) via AbortController. Browser Runtime enforces 16 steps, depth 3, 16k tokens, 90s wall clock. MCP uses 12s list / 20s call."
+    },
+    {
+      "id": "upstream",
+      "lane": "exec",
+      "type": "cloud",
+      "label": "LLM / MCP Call",
+      "sublabel": "No auto-retry writes"
+    },
+    {
+      "id": "settle",
+      "lane": "store",
+      "type": "database",
+      "label": "SQLite WAL Write",
+      "sublabel": "busy_timeout 5000 ms",
+      "detail": "BEGIN IMMEDIATE serializes credit reservations, captures, and webhook top-ups safely across API and Hosted Runtime sharing one WAL file."
+    },
+    {
+      "id": "reject_429",
+      "lane": "fail",
+      "type": "security",
+      "label": "HTTP 429 Shed",
+      "sublabel": "Client backs off"
+    },
+    {
+      "id": "release",
+      "lane": "fail",
+      "type": "security",
+      "label": "Release Hold",
+      "sublabel": "502/500 + zero debit"
+    },
+    {
+      "id": "db_busy",
+      "lane": "fail",
+      "type": "security",
+      "label": "WAL Contention",
+      "sublabel": "SQLITE_BUSY > 5s"
+    }
+  ],
+  "edges": [
+    { "id": "e1", "from": "ingress", "to": "ratelimit", "label": "size ok", "variant": "emphasis" },
+    { "id": "e2", "from": "ratelimit", "to": "concurrency", "label": "within quota", "variant": "emphasis" },
+    { "id": "e3", "from": "ratelimit", "to": "reject_429", "label": "quota hit", "variant": "security", "role": "error" },
+    { "id": "e4", "from": "concurrency", "to": "reject_429", "label": "active >= 16", "variant": "security", "role": "error" },
+    { "id": "e5", "from": "concurrency", "to": "budget", "label": "slot acquired", "variant": "emphasis" },
+    { "id": "e6", "from": "budget", "to": "upstream", "label": "reserve ok", "variant": "emphasis" },
+    { "id": "e7", "from": "upstream", "to": "release", "label": "timeout / 5xx", "variant": "security", "role": "error" },
+    { "id": "e8", "from": "upstream", "to": "settle", "label": "200 + usage", "variant": "emphasis" },
+    { "id": "e9", "from": "settle", "to": "db_busy", "label": "write lock > 5s", "variant": "security", "role": "error" },
+    { "id": "e10", "from": "release", "to": "settle", "label": "refund hold", "variant": "dashed" }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "What Limits Are In-Memory Today",
+      "items": [
+        "@fastify/rate-limit counters and activeExecutions (16) live inside each Node.js process — not yet Redis-backed.",
+        "Behind multiple replicas, per-IP rate limits multiply by replica count until Redis is added."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Scaling Upgrade Path",
+      "items": [
+        "Swap SQLite WAL for the existing Postgres DDL under apps/backend/db/migrations/postgres/.",
+        "Move artifact storage from LocalPublicArtifactStore to S3/R2/CDN and rate limiting to Redis."
+      ]
+    }
+  ]
+}

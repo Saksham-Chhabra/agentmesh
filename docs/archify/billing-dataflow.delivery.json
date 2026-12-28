@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "38bb6b4b-0fe1-498e-8e4c-c357586a32fe",
+  "status": "current",
+  "command": "deliver",
+  "type": "dataflow",
+  "input": "C:\\Users\\schha\\agentic-web\\docs\\archify\\sources\\billing-dataflow.json",
+  "output": "C:\\Users\\schha\\agentic-web\\docs\\archify\\billing-dataflow.html",
+  "specification": {
+    "sha256": "493272ccb2ded22661236875c59246b49b697f58f483ba72cc4ce3b3a9e59ba2",
+    "bytes": 3398
+  },
+  "artifact": {
+    "sha256": "d4555107d7c1289700b7b77cff05f7cbdbd3738bc6d3d6f1a728d6186ebf9d6e",
+    "bytes": 1211492
+  }
+}

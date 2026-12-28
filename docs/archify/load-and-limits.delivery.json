@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "a0cb7af8-cb3c-4fd5-81af-2e5c848727f1",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "C:\\Users\\schha\\agentic-web\\docs\\archify\\sources\\load-and-limits.json",
+  "output": "C:\\Users\\schha\\agentic-web\\docs\\archify\\load-and-limits.html",
+  "specification": {
+    "sha256": "b2c5338ea3c533e9d0f05e976cce4473c0d7d14e80994c26f05a6894422d9d01",
+    "bytes": 4608
+  },
+  "artifact": {
+    "sha256": "7ae258f1b8b5ced81ae6eed34036617e844f875c770b629734b0b23a9919d966",
+    "bytes": 1220943
+  }
+}

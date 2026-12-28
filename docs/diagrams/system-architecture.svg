@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 620" width="1180" height="620" font-family="Inter, system-ui, -apple-system, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8b93a1"/>
+    </marker>
+    <marker id="arr-gold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d8a75c"/>
+    </marker>
+    <marker id="arr-sage" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#5cd68d"/>
+    </marker>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="rgba(255,255,255,0.06)"/>
+    </pattern>
+  </defs>
+
+  <rect width="1180" height="620" fill="#0b0c0e"/>
+  <rect width="1180" height="620" fill="url(#dots)"/>
+
+  <text x="40" y="42" fill="#f1f3f5" font-size="20" font-weight="600">AgentMesh — System Architecture</text>
+  <text x="40" y="64" fill="#8b93a1" font-size="13">Three core services + two shared libraries implementing Worldwide Agentic Web (WWAW MVP 0.3)</text>
+
+  <!-- Tier Groups -->
+  <rect x="36" y="92" width="320" height="492" rx="14" fill="rgba(141,179,209,0.04)" stroke="rgba(141,179,209,0.28)" stroke-width="1.2"/>
+  <text x="54" y="118" fill="#8db3d1" font-size="12" font-weight="600" letter-spacing="0.04em">CLIENT &amp; BROWSER (:5173)</text>
+
+  <rect x="404" y="92" width="380" height="492" rx="14" fill="rgba(92,214,141,0.04)" stroke="rgba(92,214,141,0.26)" stroke-width="1.2"/>
+  <text x="422" y="118" fill="#5cd68d" font-size="12" font-weight="600" letter-spacing="0.04em">BACKEND SERVICES (apps/backend)</text>
+
+  <rect x="832" y="92" width="312" height="492" rx="14" fill="rgba(216,167,92,0.04)" stroke="rgba(216,167,92,0.26)" stroke-width="1.2"/>
+  <text x="850" y="118" fill="#d8a75c" font-size="12" font-weight="600" letter-spacing="0.04em">EXTERNAL SERVICES &amp; PEERS</text>
+
+  <!-- Client Boxes -->
+  <rect x="56" y="138" width="280" height="142" rx="10" fill="#121418" stroke="rgba(255,255,255,0.14)"/>
+  <text x="74" y="164" fill="#f1f3f5" font-size="14" font-weight="600">apps/web (React 19 + Vite)</text>
+  <text x="74" y="188" fill="#8b93a1" font-size="12">• Role-aware nav (Consumer / Dev / Admin)</text>
+  <text x="74" y="208" fill="#8b93a1" font-size="12">• Studio (Graph, Schema Builder, HOCON)</text>
+  <text x="74" y="228" fill="#8b93a1" font-size="12">• Marketplace, Playground &amp; Billing</text>
+  <text x="74" y="248" fill="#8b93a1" font-size="12">• Sticky sidebar &amp; confirm dialogs</text>
+
+  <rect x="56" y="302" width="280" height="132" rx="10" fill="#121418" stroke="rgba(255,255,255,0.14)"/>
+  <text x="74" y="328" fill="#f1f3f5" font-size="14" font-weight="600">packages/browser-runtime</text>
+  <text x="74" y="352" fill="#8b93a1" font-size="12">• Loads public manifest + network.json</text>
+  <text x="74" y="372" fill="#8b93a1" font-size="12">• Origin consent before peer fetch</text>
+  <text x="74" y="392" fill="#8b93a1" font-size="12">• Strips sly_data cross-origin</text>
+  <text x="74" y="412" fill="#8b93a1" font-size="12">• Direct BYOK LLM streaming (SSE)</text>
+
+  <rect x="56" y="456" width="280" height="104" rx="10" fill="#121418" stroke="rgba(255,255,255,0.14)"/>
+  <text x="74" y="482" fill="#f1f3f5" font-size="14" font-weight="600">packages/shared</text>
+  <text x="74" y="506" fill="#8b93a1" font-size="12">• Zod schemas &amp; RBAC helpers</text>
+  <text x="74" y="526" fill="#8b93a1" font-size="12">• Safe HOCON parser/compiler</text>
+  <text x="74" y="546" fill="#8b93a1" font-size="12">• Graph cycle/depth/secret validator</text>
+
+  <!-- Backend Boxes -->
+  <rect x="424" y="138" width="340" height="156" rx="10" fill="#121418" stroke="rgba(255,255,255,0.14)"/>
+  <text x="442" y="164" fill="#f1f3f5" font-size="14" font-weight="600">apps/backend/api (:4000)</text>
+  <text x="442" y="184" fill="#5cd68d" font-size="11.5" font-family="ui-monospace, monospace">Control Plane · Fastify 5</text>
+  <text x="442" y="208" fill="#8b93a1" font-size="12">• Auth, sessions, API keys, email verify/reset</text>
+  <text x="442" y="228" fill="#8b93a1" font-size="12">• Studio drafts &amp; immutable semver publish</text>
+  <text x="442" y="248" fill="#8b93a1" font-size="12">• Dynamic /.well-known/agent-manifest.json</text>
+  <text x="442" y="268" fill="#8b93a1" font-size="12">• Marketplace, Billing, Payouts, MCP proxy</text>
+
+  <rect x="424" y="314" width="340" height="132" rx="10" fill="#121418" stroke="rgba(255,255,255,0.14)"/>
+  <text x="442" y="340" fill="#f1f3f5" font-size="14" font-weight="600">apps/backend/hosted-runtime (:4100)</text>
+  <text x="442" y="360" fill="#5cd68d" font-size="11.5" font-family="ui-monospace, monospace">Isolated Paid &amp; Private Executor</text>
+  <text x="442" y="384" fill="#8b93a1" font-size="12">• Session token OR am_live_ API key auth</text>
+  <text x="442" y="404" fill="#8b93a1" font-size="12">• Subscription allowance check first</text>
+  <text x="442" y="424" fill="#8b93a1" font-size="12">• Atomic reserve → execute → capture/release</text>
+
+  <rect x="424" y="466" width="340" height="94" rx="10" fill="#121418" stroke="rgba(255,255,255,0.14)"/>
+  <text x="442" y="492" fill="#f1f3f5" font-size="14" font-weight="600">apps/backend/db</text>
+  <text x="442" y="514" fill="#8b93a1" font-size="12">• SQLite WAL (local) · PostgreSQL DDL (prod)</text>
+  <text x="442" y="534" fill="#8b93a1" font-size="12">• Migrations 001–004 · Integer microcredits</text>
+
+  <!-- External Boxes -->
+  <rect x="852" y="138" width="272" height="96" rx="10" fill="#121418" stroke="rgba(255,255,255,0.14)"/>
+  <text x="870" y="164" fill="#f1f3f5" font-size="14" font-weight="600">LLM Inference Providers</text>
+  <text x="870" y="186" fill="#8b93a1" font-size="12">• deepseek-flash (Primary)</text>
+  <text x="870" y="206" fill="#8b93a1" font-size="12">• openai/gpt-oss-120b (Premium) · BYOK</text>
+
+  <rect x="852" y="252" width="272" height="100" rx="10" fill="#121418" stroke="rgba(255,255,255,0.14)"/>
+  <text x="870" y="278" fill="#f1f3f5" font-size="14" font-weight="600">Payments &amp; Email</text>
+  <text x="870" y="300" fill="#8b93a1" font-size="12">• Hackathon: PAYMENT_MODE=simulated</text>
+  <text x="870" y="320" fill="#8b93a1" font-size="12">• Prod: Stripe Checkout + HMAC webhook</text>
+  <text x="870" y="340" fill="#8b93a1" font-size="12">• Mail: dev_outbox / Resend API</text>
+
+  <rect x="852" y="370" width="272" height="88" rx="10" fill="#121418" stroke="rgba(255,255,255,0.14)"/>
+  <text x="870" y="396" fill="#f1f3f5" font-size="14" font-weight="600">Remote MCP Servers</text>
+  <text x="870" y="418" fill="#8b93a1" font-size="12">• JSON-RPC tools/list &amp; tools/call</text>
+  <text x="870" y="438" fill="#8b93a1" font-size="12">• SSRF guard + write confirmation</text>
+
+  <rect x="852" y="476" width="272" height="84" rx="10" fill="#121418" stroke="rgba(255,255,255,0.14)"/>
+  <text x="870" y="502" fill="#f1f3f5" font-size="14" font-weight="600">External WWAW Websites</text>
+  <text x="870" y="524" fill="#8b93a1" font-size="12">• Cross-origin agent-manifest.json</text>
+  <text x="870" y="544" fill="#8b93a1" font-size="12">• Linked via links.json (peer:&lt;alias&gt;)</text>
+
+  <!-- Arrows -->
+  <line x1="336" y1="196" x2="424" y2="196" stroke="#8b93a1" stroke-width="1.6" marker-end="url(#arr)"/>
+  <text x="348" y="188" fill="#b4bac4" font-size="10.5">REST / Cookies</text>
+
+  <line x1="336" y1="242" x2="424" y2="352" stroke="#5cd68d" stroke-width="1.6" marker-end="url(#arr-sage)"/>
+  <text x="340" y="302" fill="#5cd68d" font-size="10.5" transform="rotate(52 340 302)">Bearer / am_live_</text>
+
+  <line x1="196" y1="280" x2="196" y2="302" stroke="#8b93a1" stroke-width="1.6" marker-end="url(#arr)"/>
+
+  <line x1="594" y1="294" x2="594" y2="314" stroke="#8b93a1" stroke-width="1.3" stroke-dasharray="4 3"/>
+  <line x1="594" y1="446" x2="594" y2="466" stroke="#8b93a1" stroke-width="1.6" marker-end="url(#arr)"/>
+  <path d="M 424 270 L 408 270 L 408 512 L 424 512" fill="none" stroke="#8b93a1" stroke-width="1.4" marker-end="url(#arr)"/>
+
+  <line x1="764" y1="358" x2="852" y2="188" stroke="#d8a75c" stroke-width="1.6" marker-end="url(#arr-gold)"/>
+  <line x1="764" y1="205" x2="852" y2="296" stroke="#d8a75c" stroke-width="1.6" marker-end="url(#arr-gold)"/>
+  <line x1="764" y1="262" x2="852" y2="412" stroke="#d8a75c" stroke-width="1.6" marker-end="url(#arr-gold)"/>
+  <path d="M 336 420 L 386 420 L 386 592 L 814 592 L 814 518 L 852 518" fill="none" stroke="#8db3d1" stroke-width="1.5" stroke-dasharray="5 3" marker-end="url(#arr)"/>
+  <text x="530" y="608" fill="#8db3d1" font-size="11">Browser cross-origin CORS fetch (requires user origin consent · zero API keys forwarded)</text>
+</svg>

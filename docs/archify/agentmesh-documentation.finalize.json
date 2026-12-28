@@ -1,0 +1,734 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "explainer",
+  "quality": "showcase",
+  "startedAt": "2026-12-28T15:04:52.844Z",
+  "specification": {
+    "path": "C:\\Users\\schha\\agentic-web\\docs\\archify\\sources\\agentmesh-documentation.archify.md",
+    "sha256": "82a4d291584f61ea4b93e4a4eabcdf47c10b2f7f1f3fcad78c05b217ad62b121",
+    "bytes": 9741
+  },
+  "artifact": {
+    "path": "C:\\Users\\schha\\agentic-web\\docs\\archify\\agentmesh-documentation.html",
+    "sha256": "086759181d01907c90232982cf82656d41323e56727a9a815bfa723ab1a5c634",
+    "bytes": 1436254
+  },
+  "stages": {
+    "browser-check": {
+      "status": "not-run",
+      "execution": "not-requested"
+    },
+    "validate": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": null,
+      "execution": "embedded-in-deliver",
+      "command": [
+        "C:\\nvm4w\\nodejs\\node.exe",
+        "c:\\Users\\schha\\agentic-web\\.agents\\skills\\archify\\bin\\archify.mjs",
+        "deliver",
+        "explainer",
+        "C:\\Users\\schha\\agentic-web\\docs\\archify\\sources\\agentmesh-documentation.archify.md",
+        "C:\\Users\\schha\\agentic-web\\docs\\archify\\agentmesh-documentation.html",
+        "--quality",
+        "showcase",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": true,
+        "command": "validate",
+        "specification": {
+          "sha256": "82a4d291584f61ea4b93e4a4eabcdf47c10b2f7f1f3fcad78c05b217ad62b121",
+          "bytes": 9741
+        },
+        "validation": {
+          "checksPassed": 5,
+          "checkCount": 5,
+          "compositionProfile": "showcase",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 0
+        }
+      }
+    },
+    "deliver": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 2676,
+      "command": [
+        "C:\\nvm4w\\nodejs\\node.exe",
+        "c:\\Users\\schha\\agentic-web\\.agents\\skills\\archify\\bin\\archify.mjs",
+        "deliver",
+        "explainer",
+        "C:\\Users\\schha\\agentic-web\\docs\\archify\\sources\\agentmesh-documentation.archify.md",
+        "C:\\Users\\schha\\agentic-web\\docs\\archify\\agentmesh-documentation.html",
+        "--quality",
+        "showcase",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "receiptId": "57ded8e4-feeb-4ab2-a113-60353f6f88b8",
+        "ok": true,
+        "command": "deliver",
+        "type": "explainer",
+        "input": "C:\\Users\\schha\\agentic-web\\docs\\archify\\sources\\agentmesh-documentation.archify.md",
+        "output": "C:\\Users\\schha\\agentic-web\\docs\\archify\\agentmesh-documentation.html",
+        "explainer": {
+          "preparedSha256": "d7180ec55add6be08105201add147aab7f025dc67dbb228cd5507dda994794a6",
+          "dependencies": [
+            {
+              "kind": "diagram-spec",
+              "id": "overview-map",
+              "inline": true,
+              "sha256": "fc1c8bc5dc1a46f4c538d44eabaff480cf4fc767fabe4de5d58067eb60e80262",
+              "bytes": 2263
+            },
+            {
+              "kind": "diagram-spec",
+              "id": "core-seq",
+              "inline": true,
+              "sha256": "3425fe527efa01a3aebee3f60d7975efac64a8820dea743a4c7fe6ad8db58b79",
+              "bytes": 1784
+            }
+          ]
+        },
+        "specification": {
+          "sha256": "82a4d291584f61ea4b93e4a4eabcdf47c10b2f7f1f3fcad78c05b217ad62b121",
+          "bytes": 9741
+        },
+        "artifact": {
+          "sha256": "086759181d01907c90232982cf82656d41323e56727a9a815bfa723ab1a5c634",
+          "bytes": 1436254
+        },
+        "validation": {
+          "checksPassed": 5,
+          "checkCount": 5,
+          "compositionProfile": "showcase",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 0
+        },
+        "update": {
+          "status": "unavailable",
+          "installedVersion": null,
+          "availableVersion": null,
+          "releaseNotes": null,
+          "checkedAt": null,
+          "source": null,
+          "noticeRequired": false,
+          "noticeText": null,
+          "reason": "disabled"
+        }
+      }
+    },
+    "check": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 706,
+      "command": [
+        "C:\\nvm4w\\nodejs\\node.exe",
+        "c:\\Users\\schha\\agentic-web\\.agents\\skills\\archify\\bin\\archify.mjs",
+        "check",
+        "C:\\Users\\schha\\agentic-web\\docs\\archify\\agentmesh-documentation.html",
+        "--require-provenance"
+      ],
+      "receipt": {
+        "ok": true,
+        "file": "C:\\Users\\schha\\agentic-web\\docs\\archify\\agentmesh-documentation.html",
+        "family": "explainer",
+        "artifact": {
+          "sha256": "086759181d01907c90232982cf82656d41323e56727a9a815bfa723ab1a5c634",
+          "bytes": 1436254
+        },
+        "checks": [
+          {
+            "name": "explainer_structure",
+            "ok": true,
+            "details": [
+              "108 unique DOM IDs"
+            ]
+          },
+          {
+            "name": "explainer_payload_identity",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "explainer_dependencies",
+            "ok": true,
+            "details": [
+              "2 frozen dependencies"
+            ]
+          },
+          {
+            "name": "explainer_native_diagrams",
+            "ok": true,
+            "details": [
+              "overview-map: pass",
+              "core-seq: pass"
+            ]
+          },
+          {
+            "name": "explainer_caption_targets",
+            "ok": true,
+            "details": []
+          }
+        ],
+        "diagnostics": [],
+        "composition": {
+          "schemaVersion": 1,
+          "profile": "showcase",
+          "status": "pass",
+          "summary": {
+            "errors": 0,
+            "warnings": 0
+          },
+          "issues": [],
+          "nativeDiagrams": [
+            {
+              "id": "overview-map",
+              "receipt": {
+                "ok": true,
+                "file": "<explainer:overview-map>",
+                "artifact": {
+                  "sha256": "e3c2e27af4d34e9ae9bf35cbcfa2080de031f57174f391cf2b4d223f95d287a0",
+                  "bytes": 1219059
+                },
+                "checks": [
+                  {
+                    "name": "single_svg",
+                    "ok": true,
+                    "details": [
+                      "found 1 <svg> block(s)"
+                    ]
+                  },
+                  {
+                    "name": "finite_svg",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "orthogonal_arrows",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "label_route_clearance",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "relationship_crossings",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "relationship_corridors",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "container_border_runs",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "route_rhythm",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "legend_clearance",
+                    "ok": true,
+                    "details": []
+                  }
+                ],
+                "composition": {
+                  "schemaVersion": 1,
+                  "profile": "showcase",
+                  "status": "pass",
+                  "summary": {
+                    "errors": 0,
+                    "warnings": 0
+                  },
+                  "metrics": {
+                    "properCrossings": 0,
+                    "resolvedCrossovers": 7,
+                    "ambiguousCorridors": 0,
+                    "arrowheadCollisions": 0,
+                    "containerBorderRuns": 0,
+                    "labelRouteClearanceIssues": 0,
+                    "labelCanvasOverflowIssues": 0,
+                    "minLabelRouteClearance": 5.5,
+                    "desktopReadabilityIssues": 0,
+                    "viewportHeightIssues": 0,
+                    "minProjectedNodeTextPx": 8.1,
+                    "maxBends": 4,
+                    "routesOverSuggestedBends": 2,
+                    "maxStretch": 1.255,
+                    "routesOverSuggestedStretch": 0,
+                    "minSegmentPx": 16,
+                    "minInteriorSegmentPx": 48,
+                    "shortSegmentCount": 0,
+                    "shortEndpointSegmentCount": 0,
+                    "shortInteriorSegmentCount": 0,
+                    "microSegmentCount": 0
+                  },
+                  "suggestedLimits": {
+                    "bendsPerRelationship": 2,
+                    "stretch": 1.35,
+                    "segmentPx": 16,
+                    "microSegmentPx": 8
+                  },
+                  "routeReview": {
+                    "crossings": [
+                      {
+                        "left": {
+                          "id": "web-to-hosted_rt-1",
+                          "from": "web",
+                          "to": "hosted_rt",
+                          "label": "Bearer am_live_",
+                          "collectionIndex": 2,
+                          "artifactIndex": 3
+                        },
+                        "right": {
+                          "id": "stripe-to-api-1",
+                          "from": "stripe",
+                          "to": "api",
+                          "label": "HMAC webhook",
+                          "collectionIndex": 9,
+                          "artifactIndex": 10
+                        },
+                        "point": [
+                          292,
+                          654
+                        ]
+                      },
+                      {
+                        "left": {
+                          "id": "browser_rt-to-llm-1",
+                          "from": "browser_rt",
+                          "to": "llm",
+                          "label": "direct BYOK SSE",
+                          "collectionIndex": 4,
+                          "artifactIndex": 5
+                        },
+                        "right": {
+                          "id": "api-to-artifacts-1",
+                          "from": "api",
+                          "to": "artifacts",
+                          "label": "publish JSON",
+                          "collectionIndex": 6,
+                          "artifactIndex": 7
+                        },
+                        "point": [
+                          519.1696972201767,
+                          303
+                        ]
+                      },
+                      {
+                        "left": {
+                          "id": "api-to-db-1",
+                          "from": "api",
+                          "to": "db",
+                          "label": "SQLite writes",
+                          "collectionIndex": 5,
+                          "artifactIndex": 6
+                        },
+                        "right": {
+                          "id": "stripe-to-api-1",
+                          "from": "stripe",
+                          "to": "api",
+                          "label": "HMAC webhook",
+                          "collectionIndex": 9,
+                          "artifactIndex": 10
+                        },
+                        "point": [
+                          502.5,
+                          854
+                        ],
+                        "sharedNode": "api"
+                      },
+                      {
+                        "left": {
+                          "id": "api-to-db-1",
+                          "from": "api",
+                          "to": "db",
+                          "label": "SQLite writes",
+                          "collectionIndex": 5,
+                          "artifactIndex": 6
+                        },
+                        "right": {
+                          "id": "hosted_rt-to-llm-1",
+                          "from": "hosted_rt",
+                          "to": "llm",
+                          "label": "completions",
+                          "collectionIndex": 11,
+                          "artifactIndex": 12
+                        },
+                        "point": [
+                          394.5,
+                          575
+                        ]
+                      },
+                      {
+                        "left": {
+                          "id": "api-to-mcp-1",
+                          "from": "api",
+                          "to": "mcp",
+                          "label": "tools/list + call",
+                          "collectionIndex": 7,
+                          "artifactIndex": 8
+                        },
+                        "right": {
+                          "id": "hosted_rt-to-llm-1",
+                          "from": "hosted_rt",
+                          "to": "llm",
+                          "label": "completions",
+                          "collectionIndex": 11,
+                          "artifactIndex": 12
+                        },
+                        "point": [
+                          576,
+                          575
+                        ]
+                      },
+                      {
+                        "left": {
+                          "id": "api-to-stripe-1",
+                          "from": "api",
+                          "to": "stripe",
+                          "label": "Checkout session",
+                          "collectionIndex": 8,
+                          "artifactIndex": 9
+                        },
+                        "right": {
+                          "id": "hosted_rt-to-llm-1",
+                          "from": "hosted_rt",
+                          "to": "llm",
+                          "label": "completions",
+                          "collectionIndex": 11,
+                          "artifactIndex": 12
+                        },
+                        "point": [
+                          552.3989794855663,
+                          575
+                        ]
+                      },
+                      {
+                        "left": {
+                          "id": "stripe-to-api-1",
+                          "from": "stripe",
+                          "to": "api",
+                          "label": "HMAC webhook",
+                          "collectionIndex": 9,
+                          "artifactIndex": 10
+                        },
+                        "right": {
+                          "id": "hosted_rt-to-db-1",
+                          "from": "hosted_rt",
+                          "to": "db",
+                          "label": "reserve + settle",
+                          "collectionIndex": 10,
+                          "artifactIndex": 11
+                        },
+                        "point": [
+                          376,
+                          854
+                        ]
+                      }
+                    ],
+                    "detours": [
+                      {
+                        "relationship": {
+                          "id": "api-to-db-1",
+                          "from": "api",
+                          "to": "db",
+                          "label": "SQLite writes",
+                          "collectionIndex": 5,
+                          "artifactIndex": 6
+                        },
+                        "bends": 4,
+                        "stretch": 1
+                      },
+                      {
+                        "relationship": {
+                          "id": "api-to-stripe-1",
+                          "from": "api",
+                          "to": "stripe",
+                          "label": "Checkout session",
+                          "collectionIndex": 8,
+                          "artifactIndex": 9
+                        },
+                        "bends": 4,
+                        "stretch": 1
+                      }
+                    ]
+                  },
+                  "leadingSpace": {
+                    "measured": true,
+                    "emptyTopPx": 80,
+                    "emptyTopRatio": 0.07,
+                    "occupiedTop": 80,
+                    "viewBoxTop": 0,
+                    "canvasHeight": 1138,
+                    "typicalNodeHeight": 60,
+                    "reviewSuggested": false
+                  },
+                  "desktopReadability": {
+                    "budgetBasis": "legacy-930",
+                    "readerContract": "declared-wide-v1",
+                    "availableDiagramWidth": 930,
+                    "actualBudgetPx": 930,
+                    "limit": "legacy",
+                    "requestedTargetPx": 7.5,
+                    "requestedTargetMet": true,
+                    "hardFloorPx": 6,
+                    "hardFloorMet": true,
+                    "minimumOwner": {
+                      "kind": "node",
+                      "id": "api"
+                    },
+                    "minimumSourceTextPx": 8.1,
+                    "minimumProjectedTextPx": 8.1,
+                    "semanticTextCount": 22
+                  },
+                  "issues": [
+                    {
+                      "severity": "info",
+                      "code": "composition/label-route-ownership",
+                      "label": "direct BYOK SSE",
+                      "labelRelationship": {
+                        "id": "browser_rt-to-llm-1",
+                        "from": "browser_rt",
+                        "to": "llm",
+                        "label": "direct BYOK SSE",
+                        "collectionIndex": 4,
+                        "artifactIndex": 5
+                      },
+                      "otherRelationship": {
+                        "id": "api-to-artifacts-1",
+                        "from": "api",
+                        "to": "artifacts",
+                        "label": "publish JSON",
+                        "collectionIndex": 6,
+                        "artifactIndex": 7
+                      },
+                      "ownClearance": 14,
+                      "otherClearance": 7,
+                      "labelRect": {
+                        "x": 461,
+                        "y": 275,
+                        "width": 82,
+                        "height": 14
+                      },
+                      "detail": "Label \"direct BYOK SSE\" is closer to relationship id \"api-to-artifacts-1\" (\"api\" -> \"artifacts\") than to its own route."
+                    },
+                    {
+                      "severity": "info",
+                      "code": "composition/label-route-ownership",
+                      "label": "completions",
+                      "labelRelationship": {
+                        "id": "hosted_rt-to-llm-1",
+                        "from": "hosted_rt",
+                        "to": "llm",
+                        "label": "completions",
+                        "collectionIndex": 11,
+                        "artifactIndex": 12
+                      },
+                      "otherRelationship": {
+                        "id": "api-to-stripe-1",
+                        "from": "api",
+                        "to": "stripe",
+                        "label": "Checkout session",
+                        "collectionIndex": 8,
+                        "artifactIndex": 9
+                      },
+                      "ownClearance": 6,
+                      "otherClearance": 5.5,
+                      "labelRect": {
+                        "x": 482.6,
+                        "y": 555,
+                        "width": 62.8,
+                        "height": 14
+                      },
+                      "detail": "Label \"completions\" is closer to relationship id \"api-to-stripe-1\" (\"api\" -> \"stripe\") than to its own route."
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "id": "core-seq",
+              "receipt": {
+                "ok": true,
+                "file": "<explainer:core-seq>",
+                "artifact": {
+                  "sha256": "ca1b6d398bc3ab3aff22d5056af17a126140fbb99b474c07ab37d8f708357eaf",
+                  "bytes": 1201909
+                },
+                "checks": [
+                  {
+                    "name": "single_svg",
+                    "ok": true,
+                    "details": [
+                      "found 1 <svg> block(s)"
+                    ]
+                  },
+                  {
+                    "name": "finite_svg",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "orthogonal_arrows",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "label_route_clearance",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "relationship_crossings",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "relationship_corridors",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "container_border_runs",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "route_rhythm",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "legend_clearance",
+                    "ok": true,
+                    "details": []
+                  }
+                ],
+                "composition": {
+                  "schemaVersion": 1,
+                  "profile": "showcase",
+                  "status": "pass",
+                  "summary": {
+                    "errors": 0,
+                    "warnings": 0
+                  },
+                  "metrics": {
+                    "properCrossings": 0,
+                    "resolvedCrossovers": 0,
+                    "ambiguousCorridors": 0,
+                    "arrowheadCollisions": 0,
+                    "containerBorderRuns": 0,
+                    "labelRouteClearanceIssues": 0,
+                    "labelCanvasOverflowIssues": 0,
+                    "minLabelRouteClearance": 28,
+                    "desktopReadabilityIssues": 0,
+                    "viewportHeightIssues": 0,
+                    "minProjectedNodeTextPx": 11,
+                    "maxBends": 0,
+                    "routesOverSuggestedBends": 0,
+                    "maxStretch": 1,
+                    "routesOverSuggestedStretch": 0,
+                    "minSegmentPx": 156.8,
+                    "minInteriorSegmentPx": null,
+                    "shortSegmentCount": 0,
+                    "shortEndpointSegmentCount": 0,
+                    "shortInteriorSegmentCount": 0,
+                    "microSegmentCount": 0
+                  },
+                  "suggestedLimits": {
+                    "bendsPerRelationship": 2,
+                    "stretch": 1.35,
+                    "segmentPx": 16,
+                    "microSegmentPx": 8
+                  },
+                  "routeReview": {
+                    "crossings": [],
+                    "detours": []
+                  },
+                  "leadingSpace": {
+                    "measured": false,
+                    "reviewSuggested": false
+                  },
+                  "sequenceColumnSpace": {
+                    "measured": true,
+                    "columnFit": "spread",
+                    "participantCount": 5,
+                    "occupiedRight": 880,
+                    "viewBoxLeft": 0,
+                    "canvasWidth": 920,
+                    "emptyRightPx": 40,
+                    "emptyRightRatio": 0.043,
+                    "typicalParticipantWidth": 135,
+                    "reviewSuggested": false
+                  },
+                  "desktopReadability": {
+                    "budgetBasis": "legacy-930",
+                    "readerContract": "declared-wide-v1",
+                    "availableDiagramWidth": 930,
+                    "actualBudgetPx": 930,
+                    "limit": "legacy",
+                    "requestedTargetPx": 10,
+                    "requestedTargetMet": true,
+                    "hardFloorPx": 6,
+                    "hardFloorMet": true,
+                    "minimumOwner": {
+                      "kind": "edge",
+                      "id": "caller-to-web-1",
+                      "from": "caller",
+                      "to": "web"
+                    },
+                    "minimumSourceTextPx": 11,
+                    "minimumProjectedTextPx": 11,
+                    "semanticTextCount": 15
+                  },
+                  "issues": []
+                }
+              }
+            }
+          ]
+        },
+        "provenance": "current",
+        "deliveryReceiptId": "57ded8e4-feeb-4ab2-a113-60353f6f88b8"
+      }
+    }
+  },
+  "browserCheck": {
+    "requested": false,
+    "ran": false
+  },
+  "diagnostics": [],
+  "evidence": {
+    "receipt": "C:\\Users\\schha\\agentic-web\\docs\\archify\\agentmesh-documentation.finalize.json",
+    "summaryReceipt": "C:\\Users\\schha\\agentic-web\\docs\\archify\\agentmesh-documentation.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "finishedAt": "2026-12-28T15:04:59.747Z",
+  "durationMs": 6903,
+  "update": {
+    "status": "current",
+    "installedVersion": "3.4.0",
+    "availableVersion": "3.4.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-28T15:03:20.630Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  }
+}

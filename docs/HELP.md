@@ -20,15 +20,16 @@ Unlike a closed chatbot app:
 
 ```text
 agentic-web/
-├── apps/                  # Runnable applications & deployed services
+├── apps/
 │   ├── web/               # React 19 + Vite + Tailwind CSS console (port 5173)
-│   ├── api/               # Control Plane REST API — Fastify 5 (port 4000)
-│   └── hosted-runtime/    # Isolated Hosted Execution & MCP service (port 4100)
-├── packages/              # Shared reusable libraries imported by apps/ (not standalone servers)
-│   ├── shared/            # Zod schemas (Auth, WWAW manifests, Neuro SAN HOCON compiler/validator), RBAC
-│   ├── db/                # SQLite runtime + PostgreSQL DDL migrations & DB repositories
-│   ├── model-router/      # Provider-independent LLM status & routing abstraction
-│   └── browser-runtime/   # Pure Web-Standard WWAW loader, SSE streamer, delegation engine & consent gates
+│   └── backend/           # All backend services, database & server-side routing
+│       ├── api/           # Control Plane REST API — Fastify 5 (port 4000)
+│       ├── hosted-runtime/# Isolated Hosted Execution & MCP service (port 4100)
+│       ├── db/            # SQLite runtime + PostgreSQL DDL migrations & repositories
+│       └── model-router/  # Server-side provider-independent LLM status & routing
+├── packages/              # Strictly browser + shared cross-environment libraries
+│   ├── shared/            # Zod schemas, Neuro SAN HOCON compiler/validator, RBAC
+│   └── browser-runtime/   # Pure Web-Standard WWAW loader, SSE streamer & consent gates
 ├── sample-sites/          # Empty folder reserved for independent test WWAW websites
 ├── docs/                  # Architecture, nsDeploy reuse analysis, roadmap & this guide
 └── data/                  # Local SQLite database & public published artifacts (gitignored)

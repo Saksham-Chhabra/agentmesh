@@ -1,0 +1,234 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "AgentMesh System Architecture",
+    "locale": "en",
+    "output": "docs/archify/agentmesh-architecture.html",
+    "quality_profile": "showcase",
+    "parentHref": "agentmesh-documentation.html"
+  },
+  "layout": { "mode": "auto" },
+  "components": [
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "AgentMesh Web",
+      "sublabel": "React 19 · Vite (:5173)",
+      "tag": "apps/web",
+      "detail": "SPA serving Landing (/), Discover, Studio, My Agents, Playground, Integrations, Billing, Developer Dashboard, Account, and Admin views. Proxies /api, /health, /.well-known, and /networks to API :4000 in dev.",
+      "href": "request-flow.html"
+    },
+    {
+      "id": "browser_rt",
+      "type": "frontend",
+      "label": "Browser Runtime",
+      "sublabel": "WWAW MVP 0.3 executor",
+      "tag": "packages/browser-runtime",
+      "detail": "Loads public agent-manifest.json and network.json, strips private sly_data on cross-origin hops, enforces budgets (16 steps, depth 3, 16k tokens, 90s), and keeps BYOK keys strictly in memory."
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "Control Plane API",
+      "sublabel": "Fastify 5 (:4000)",
+      "tag": "apps/backend/api",
+      "detail": "Auth sessions, RBAC, Studio CRUD, immutable semver publishing, marketplace, analytics, Stripe Checkout & webhook verification, payouts, and MCP registry. Rate limit 120 req/min (auth 20 req/min), 1 MB body limit.",
+      "drilldowns": [
+        { "label": "Request Flow Sequence", "href": "request-flow.html" },
+        { "label": "Load & Limits Workflow", "href": "load-and-limits.html" }
+      ]
+    },
+    {
+      "id": "hosted_rt",
+      "type": "backend",
+      "label": "Hosted Runtime",
+      "sublabel": "Fastify 5 (:4100)",
+      "tag": "apps/backend/hosted-runtime",
+      "detail": "Authenticated /v1/execute and /v1/mcp/validate-tool-call service. Enforces maxConcurrent=16, 60 req/min rate limit, 512 KB body limit, private ACL checks, atomic credit reservations, and ephemeral X-Byok-* headers.",
+      "href": "load-and-limits.html"
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "Ledger Database",
+      "sublabel": "SQLite WAL (Postgres DDL)",
+      "tag": "apps/backend/db",
+      "detail": "Single-file data/agentmesh.sqlite using Node built-in node:sqlite with PRAGMA journal_mode=WAL, foreign_keys=ON, busy_timeout=5000, and BEGIN IMMEDIATE transactions. Matching Postgres DDL lives under migrations/postgres/.",
+      "href": "database-schema.html"
+    },
+    {
+      "id": "artifacts",
+      "type": "database",
+      "label": "Artifact Store",
+      "sublabel": "Local disk (S3 adapter)",
+      "tag": "data/artifacts",
+      "detail": "LocalPublicArtifactStore stores versioned network.json, links.json, and manifest metadata. Served publicly with Access-Control-Allow-Origin: * only for published non-private networks."
+    },
+    {
+      "id": "peer_sites",
+      "type": "external",
+      "label": "External WWAW Peers",
+      "sublabel": "/.well-known/agent-manifest",
+      "detail": "Third-party websites hosting public Neuro SAN JSON networks. Contacted only after explicit user origin consent; caller API keys and sly_data are never forwarded."
+    },
+    {
+      "id": "llm_providers",
+      "type": "cloud",
+      "label": "LLM Providers",
+      "sublabel": "DeepSeek · OSS 120B · BYOK",
+      "detail": "Provider-independent OpenAI-compatible inference endpoints. Primary tier uses DEEPSEEK_API_KEY; premium tier uses OSS_120B_API_KEY; BYOK routes directly from the browser or via ephemeral headers."
+    },
+    {
+      "id": "mcp_servers",
+      "type": "external",
+      "label": "Remote MCP Servers",
+      "sublabel": "Streamable HTTP JSON-RPC",
+      "detail": "Third-party tool servers accessed via mcp-client.ts (12s tools/list, 20s tools/call timeouts). Blocks link-local metadata IPs (169.254.*), resolves auth from server env vars, and enforces write confirmation + idempotencyKey."
+    },
+    {
+      "id": "stripe",
+      "type": "external",
+      "label": "Stripe Payments",
+      "sublabel": "Checkout & HMAC webhooks",
+      "detail": "Creates hosted Checkout sessions and sends signed webhook events to /api/v1/webhooks/payments. In non-prod, PAYMENT_MODE=simulated offers explicit hackathon checkout (hard-disabled when NODE_ENV=production).",
+      "href": "billing-dataflow.html"
+    },
+    {
+      "id": "mail",
+      "type": "external",
+      "label": "Mail Delivery",
+      "sublabel": "Resend API / dev_outbox",
+      "detail": "Sends email verification and password reset links via Resend REST API when RESEND_API_KEY is set, or captures them locally in dev_outbox outside production."
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "User Browser (Untrusted Origin Boundary)",
+      "wraps": ["web", "browser_rt"]
+    },
+    {
+      "kind": "region",
+      "label": "AgentMesh Backend Services",
+      "wraps": ["api", "hosted_rt", "db", "artifacts"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "web_to_api",
+      "from": "web",
+      "to": "api",
+      "label": "REST + HttpOnly cookie",
+      "variant": "emphasis"
+    },
+    {
+      "id": "web_to_hosted",
+      "from": "web",
+      "to": "hosted_rt",
+      "label": "Bearer am_live_ key",
+      "variant": "security"
+    },
+    {
+      "id": "web_loads_rt",
+      "from": "web",
+      "to": "browser_rt",
+      "label": "Run local network"
+    },
+    {
+      "id": "rt_to_peers",
+      "from": "browser_rt",
+      "to": "peer_sites",
+      "label": "Consent-gated GET",
+      "variant": "security"
+    },
+    {
+      "id": "rt_to_llm",
+      "from": "browser_rt",
+      "to": "llm_providers",
+      "label": "Direct BYOK SSE",
+      "variant": "dashed"
+    },
+    {
+      "id": "api_to_db",
+      "from": "api",
+      "to": "db",
+      "label": "SQLite transactions",
+      "variant": "emphasis"
+    },
+    {
+      "id": "api_to_artifacts",
+      "from": "api",
+      "to": "artifacts",
+      "label": "Publish JSON artifacts"
+    },
+    {
+      "id": "api_to_mcp",
+      "from": "api",
+      "to": "mcp_servers",
+      "label": "tools/list & call",
+      "variant": "security"
+    },
+    {
+      "id": "api_to_stripe",
+      "from": "api",
+      "to": "stripe",
+      "label": "Checkout session",
+      "variant": "emphasis"
+    },
+    {
+      "id": "stripe_webhook",
+      "from": "stripe",
+      "to": "api",
+      "label": "HMAC signed webhook",
+      "variant": "security"
+    },
+    {
+      "id": "api_to_mail",
+      "from": "api",
+      "to": "mail",
+      "label": "Verify / reset links",
+      "variant": "dashed"
+    },
+    {
+      "id": "hosted_to_db",
+      "from": "hosted_rt",
+      "to": "db",
+      "label": "Auth + reserve/settle",
+      "variant": "emphasis"
+    },
+    {
+      "id": "hosted_to_llm",
+      "from": "hosted_rt",
+      "to": "llm_providers",
+      "label": "Chat completions",
+      "variant": "emphasis"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Dual Execution Planes",
+      "items": [
+        "Public free networks run directly inside the visitor's browser with their own API key (0 Mesh Credits).",
+        "Private and paid networks execute exclusively on Hosted Runtime (:4100) with ACL checks and atomic credit holds."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Strict Trust Boundaries",
+      "items": [
+        "BYOK keys never enter agent prompts, backend logs, manifests, or peer website requests.",
+        "Stripe webhooks verify HMAC-SHA256 against preserved raw request bytes before crediting wallets."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Current Single-Node Limit",
+      "items": [
+        "Both Fastify processes share one local SQLite WAL file and store artifacts on local disk.",
+        "PostgreSQL migrations already exist alongside SQLite for future multi-instance horizontal scaling."
+      ]
+    }
+  ]
+}
