@@ -5,7 +5,8 @@
   "description": "Open agent marketplace and hosting infrastructure implementing the Worldwide Agentic Web MVP specification.",
   "workspaces": [
     "packages/*",
-    "apps/*"
+    "apps/web",
+    "apps/backend/*"
   ],
   "engines": {
     "node": ">=22.0.0"

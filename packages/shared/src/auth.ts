@@ -58,9 +58,34 @@ export interface PublicUser {
   displayName: string;
   role: UserRole;
   isActive: boolean;
+  emailVerifiedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
+
+export const VerifyEmailRequestSchema = z
+  .object({
+    token: z.string().trim().min(16, "Verification token is required.").max(256),
+  })
+  .strict();
+
+export const ForgotPasswordRequestSchema = z
+  .object({
+    email: z.string().trim().toLowerCase().email("A valid email address is required.").max(254),
+  })
+  .strict();
+
+export const ResetPasswordRequestSchema = z
+  .object({
+    token: z.string().trim().min(16, "Reset token is required.").max(256),
+    newPassword: z
+      .string()
+      .min(10, "Password must be at least 10 characters.")
+      .max(128, "Password must be at most 128 characters.")
+      .regex(/[A-Za-z]/, "Password must contain at least one letter.")
+      .regex(/[0-9]/, "Password must contain at least one number."),
+  })
+  .strict();
 
 export interface WalletSummary {
   balanceMicrocredits: number;
