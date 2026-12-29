@@ -6,10 +6,11 @@ import {
   NetworkRepository,
   PaymentOrderRepository,
   PlatformSettingsRepository,
+  PublishRepository,
   UserRepository,
   type AgentMeshDatabase,
 } from "@agentmesh/db";
-import { PaginationQuerySchema, type UserRole } from "@agentmesh/shared";
+import { PaginationQuerySchema, type ResolvedNetwork, type UserRole } from "@agentmesh/shared";
 import { z } from "zod";
 import type { AppConfig } from "../config.js";
 import {
@@ -99,7 +100,133 @@ export function registerBillingRoutes(
   const { db, config, requireAuth, requireRole, fetchImpl } = deps;
   const billing = new BillingRepository(db);
   const networks = new NetworkRepository(db);
+  const publishes = new PublishRepository(db);
   const users = new UserRepository(db);
+
+  function bumpPatchSemver(version: string): string {
+    const clean = version.split("-")[0] ?? version;
+    const parts = clean.split(".").map((n) => Number(n));
+    if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return "1.0.1";
+    return `${parts[0]}.${parts[1]}.${parts[2]! + 1}`;
+  }
+
+  /**
+   * Enforces a single active pricing plan per network by deactivating any other active plans.
+   */
+  function enforceSingleActivePlan(networkId: string, keepPlanId: string): void {
+    const existing = billing.listPricingPlans(networkId, false);
+    for (const p of existing) {
+      if (p.id !== keepPlanId && p.isActive) {
+        billing.deactivatePricingPlan(p.id, networkId);
+      }
+    }
+  }
+
+  /**
+   * Publishes a new immutable patch version whenever a published agent's price changes
+   * via the single Pricing Plan endpoint, preserving older version snapshots verbatim.
+   */
+  function autoBumpVersionForPriceChange(
+    netId: string,
+    nextPricingMode: "free_local" | "per_execution" | "subscription",
+    nextPriceMicrocredits: number,
+  ): string | null {
+    const net = networks.findById(netId);
+    if (!net) return null;
+    if (!net.latestPublishedVersion) {
+      networks.update(net.id, {
+        pricingMode: nextPricingMode,
+        priceMicrocredits: nextPriceMicrocredits,
+      });
+      return null;
+    }
+
+    const prevVer = publishes.findVersion(net.id, net.latestPublishedVersion);
+    if (!prevVer) {
+      networks.update(net.id, {
+        pricingMode: nextPricingMode,
+        priceMicrocredits: nextPriceMicrocredits,
+      });
+      return null;
+    }
+
+    let candidate = bumpPatchSemver(net.latestPublishedVersion);
+    let guard = 0;
+    while (publishes.findVersion(net.id, candidate) && guard < 20) {
+      candidate = bumpPatchSemver(candidate);
+      guard++;
+    }
+
+    const updatedNet = networks.update(net.id, {
+      pricingMode: nextPricingMode,
+      priceMicrocredits: nextPriceMicrocredits,
+    });
+    if (!updatedNet) return null;
+
+    const resolved = JSON.parse(prevVer.resolvedNetworkJson) as ResolvedNetwork;
+    const prevEntry = prevVer.manifestEntryJson
+      ? (JSON.parse(prevVer.manifestEntryJson) as Record<string, unknown>)
+      : {};
+    const activePlans = billing.listPricingPlans(net.id, false).map((p) => ({
+      name: p.name,
+      billingMode: p.billingMode,
+      basePriceMicrocredits: p.basePriceMicrocredits,
+      per1kInputMicrocredits: p.per1kInputMicrocredits,
+      per1kOutputMicrocredits: p.per1kOutputMicrocredits,
+      toolCallMicrocredits: p.toolCallMicrocredits,
+      monthlyAllowanceInvocations: p.monthlyAllowanceInvocations,
+    }));
+
+    const snapshot = {
+      pricingMode: updatedNet.pricingMode,
+      priceMicrocredits: updatedNet.priceMicrocredits,
+      visibility: updatedNet.visibility,
+      frontAgent: resolved.tools[0]?.name ?? updatedNet.frontAgent ?? "",
+      agentCount: resolved.tools.length,
+      modelTier: updatedNet.draftDefinition?.modelTier ?? "caller_default",
+      maxSteps: updatedNet.draftDefinition?.maxSteps ?? resolved.max_steps ?? 0,
+      maxDelegationDepth: updatedNet.draftDefinition?.maxDelegationDepth ?? 0,
+      maxExecutionSeconds: updatedNet.draftDefinition?.maxExecutionSeconds ?? resolved.max_execution_seconds ?? 0,
+      maxTokens: updatedNet.draftDefinition?.maxTokens ?? resolved.llm_config?.max_tokens ?? 0,
+      activePlans,
+    };
+
+    const nextEntry: Record<string, unknown> = {
+      ...prevEntry,
+      version: candidate,
+      _snapshot: snapshot,
+    };
+
+    publishes.publishVersion({
+      networkId: updatedNet.id,
+      slug: updatedNet.slug,
+      version: candidate,
+      visibility: updatedNet.visibility,
+      pricingMode: updatedNet.pricingMode,
+      hoconSource: prevVer.hoconSource,
+      resolvedNetwork: resolved,
+      manifestEntry: nextEntry,
+      linksJson: prevVer.linksJson ? (JSON.parse(prevVer.linksJson) as Record<string, unknown>) : null,
+      documentationMd: null,
+      artifacts: [],
+      checksumSha256: prevVer.checksumSha256,
+    });
+
+    audits.record({
+      actorUserId: updatedNet.ownerUserId,
+      action: "network.version_bumped_for_price",
+      resourceType: "network_version",
+      resourceId: `${updatedNet.slug}@${candidate}`,
+      status: "success",
+      metadata: {
+        previousVersion: net.latestPublishedVersion,
+        pricingMode: updatedNet.pricingMode,
+        priceMicrocredits: updatedNet.priceMicrocredits,
+      },
+    });
+
+    return candidate;
+  }
   const orders = new PaymentOrderRepository(db);
   const settings = new PlatformSettingsRepository(db);
   const audits = new AuditRepository(db);
@@ -382,11 +509,26 @@ export function registerBillingRoutes(
         return reply.code(404).send({ error: "NOT_FOUND", message: "Network not found." });
       }
       const body = PricingPlanInputSchema.parse(request.body);
+      if (body.billingMode !== "free" && net.visibility !== "discoverable") {
+        return reply.code(422).send({
+          error: "INVALID_PRICING_VISIBILITY",
+          message: "Only discoverable agents can add paid pricing plans. Public and private agents must be free_local.",
+        });
+      }
       const plan = billing.createPricingPlan({
         networkId: net.id,
         ...body,
       });
-      return reply.code(201).send({ plan });
+      enforceSingleActivePlan(net.id, plan.id);
+      const nextPricingMode: "free_local" | "per_execution" | "subscription" =
+        body.billingMode === "free"
+          ? "free_local"
+          : body.billingMode === "monthly_subscription"
+            ? "subscription"
+            : "per_execution";
+      const nextPriceMicrocredits = body.billingMode === "free" ? 0 : body.basePriceMicrocredits;
+      const bumpedVersion = autoBumpVersionForPriceChange(net.id, nextPricingMode, nextPriceMicrocredits);
+      return reply.code(201).send({ plan, bumpedVersion });
     },
   );
 
@@ -399,11 +541,39 @@ export function registerBillingRoutes(
         return reply.code(404).send({ error: "NOT_FOUND", message: "Network not found." });
       }
       const body = PricingPlanUpdateSchema.parse(request.body);
+      const nextBillingMode = body.billingMode;
+      if (nextBillingMode && nextBillingMode !== "free" && net.visibility !== "discoverable") {
+        return reply.code(422).send({
+          error: "INVALID_PRICING_VISIBILITY",
+          message: "Only discoverable agents can use paid pricing plans. Public and private agents must be free_local.",
+        });
+      }
       const updated = billing.updatePricingPlan(request.params.planId, net.id, body);
       if (!updated) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Pricing plan not found." });
       }
-      return { plan: updated };
+      if (updated.isActive) {
+        enforceSingleActivePlan(net.id, updated.id);
+      }
+      let bumpedVersion: string | null = null;
+      const priceTouched =
+        body.basePriceMicrocredits !== undefined ||
+        body.billingMode !== undefined ||
+        body.per1kInputMicrocredits !== undefined ||
+        body.per1kOutputMicrocredits !== undefined ||
+        body.toolCallMicrocredits !== undefined;
+      if (updated.isActive && priceTouched) {
+        const nextPricingMode: "free_local" | "per_execution" | "subscription" =
+          updated.billingMode === "free"
+            ? "free_local"
+            : updated.billingMode === "monthly_subscription"
+              ? "subscription"
+              : "per_execution";
+        const nextPriceMicrocredits =
+          updated.billingMode === "free" ? 0 : updated.basePriceMicrocredits;
+        bumpedVersion = autoBumpVersionForPriceChange(net.id, nextPricingMode, nextPriceMicrocredits);
+      }
+      return { plan: updated, bumpedVersion };
     },
   );
 

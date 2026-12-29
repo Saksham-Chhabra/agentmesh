@@ -289,7 +289,11 @@ export class BillingRepository {
     inputTokens: number;
     outputTokens: number;
     providerCostMicrousd: number;
-  }): { chargedMicrocredits: number; platformFeeMicrocredits: number; creatorNetMicrocredits: number } {
+    /** Optional explicit split from dynamic pricing (compute + commission kept by platform). */
+    explicitPlatformFeeMicrocredits?: number;
+    explicitCreatorNetMicrocredits?: number;
+    metadata?: Record<string, unknown>;
+  }): { chargedMicrocredits: number; platformFeeMicrocredits: number; creatorNetMicrocredits: number; refundedHoldMicrocredits: number } {
     const nowIso = new Date().toISOString();
 
     return this.db.transaction(() => {
@@ -340,7 +344,11 @@ export class BillingRepository {
           nextBalance,
           `capture:${input.executionId}`,
           input.executionId,
-          JSON.stringify({ reservationId: input.reservationId, releasedHold: refundedHold }),
+          JSON.stringify({
+            reservationId: input.reservationId,
+            releasedHold: refundedHold,
+            ...(input.metadata ?? {}),
+          }),
           nowIso,
         );
 
@@ -365,10 +373,19 @@ export class BillingRepository {
         );
 
       const safeBps = Math.max(0, Math.min(5000, Math.trunc(input.commissionBps)));
-      const platformFee = Math.floor((charged * safeBps) / 10_000);
-      const creatorNet = charged - platformFee;
+      const hasExplicitSplit =
+        typeof input.explicitPlatformFeeMicrocredits === "number" &&
+        typeof input.explicitCreatorNetMicrocredits === "number";
+      const platformFee = hasExplicitSplit
+        ? Math.max(0, Math.min(charged, Math.trunc(input.explicitPlatformFeeMicrocredits!)))
+        : charged > 0 && safeBps > 0
+          ? Math.min(charged, Math.ceil((charged * safeBps) / 10_000))
+          : 0;
+      const creatorNet = hasExplicitSplit
+        ? Math.max(0, Math.min(charged - platformFee, Math.trunc(input.explicitCreatorNetMicrocredits!)))
+        : charged - platformFee;
 
-      if (charged > 0 && input.creatorUserId && resRow.network_id && input.creatorUserId !== resRow.user_id) {
+      if (creatorNet > 0 && input.creatorUserId && resRow.network_id && input.creatorUserId !== resRow.user_id) {
         this.db.raw
           .prepare(
             `INSERT INTO creator_earnings
@@ -414,7 +431,112 @@ export class BillingRepository {
         }
       }
 
-      return { chargedMicrocredits: charged, platformFeeMicrocredits: platformFee, creatorNetMicrocredits: creatorNet };
+      return {
+        chargedMicrocredits: charged,
+        platformFeeMicrocredits: platformFee,
+        creatorNetMicrocredits: creatorNet,
+        refundedHoldMicrocredits: refundedHold,
+      };
+    });
+  }
+
+  /**
+   * Charges an additional delegated peer creator fee (split platform commission / creator net)
+   * atomically when one hosted agent delegates to another creator's paid AgentMesh agent.
+   */
+  public settleDelegatedPeerFee(input: {
+    callerUserId: string;
+    peerNetworkId: string;
+    peerCreatorUserId: string;
+    executionId: string;
+    peerSlug: string;
+    grossMicrocredits: number;
+    commissionBps: number;
+  }): { chargedMicrocredits: number; platformFeeMicrocredits: number; creatorNetMicrocredits: number } {
+    const gross = Math.max(0, Math.trunc(input.grossMicrocredits));
+    if (gross === 0 || input.callerUserId === input.peerCreatorUserId) {
+      return { chargedMicrocredits: 0, platformFeeMicrocredits: 0, creatorNetMicrocredits: 0 };
+    }
+    const nowIso = new Date().toISOString();
+    const safeBps = Math.max(0, Math.min(5000, Math.trunc(input.commissionBps)));
+    const rawComm = Math.ceil((gross * safeBps) / 10_000);
+    const platformFee = gross >= 2 ? Math.min(gross - 1, rawComm) : Math.min(gross, rawComm);
+    const creatorNet = gross - platformFee;
+
+    return this.db.transaction(() => {
+      const callerWallet = this.getWallet(input.callerUserId);
+      if (!callerWallet || callerWallet.availableMicrocredits < gross) {
+        return { chargedMicrocredits: 0, platformFeeMicrocredits: 0, creatorNetMicrocredits: 0 };
+      }
+      const nextCallerBal = callerWallet.balanceMicrocredits - gross;
+      this.db.raw
+        .prepare("UPDATE credit_wallets SET balance_microcredits = ?, updated_at = ? WHERE user_id = ?")
+        .run(nextCallerBal, nowIso, input.callerUserId);
+
+      this.db.raw
+        .prepare(
+          `INSERT INTO credit_transactions
+           (id, user_id, tx_type, amount_microcredits, balance_after_microcredits,
+            idempotency_key, reference_type, reference_id, metadata_json, created_at)
+           VALUES (?, ?, 'capture', ?, ?, ?, 'peer_execution', ?, ?, ?)`,
+        )
+        .run(
+          crypto.randomUUID(),
+          input.callerUserId,
+          -gross,
+          nextCallerBal,
+          `peer_fee:${input.executionId}:${input.peerNetworkId}`,
+          input.executionId,
+          JSON.stringify({ peerSlug: input.peerSlug, platformFeeMicrocredits: platformFee }),
+          nowIso,
+        );
+
+      if (creatorNet > 0) {
+        this.db.raw
+          .prepare(
+            `INSERT INTO creator_earnings
+             (id, creator_user_id, network_id, execution_id, gross_microcredits,
+              platform_fee_microcredits, net_microcredits, status, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'accrued', ?)`,
+          )
+          .run(
+            crypto.randomUUID(),
+            input.peerCreatorUserId,
+            input.peerNetworkId,
+            `${input.executionId}:peer:${input.peerSlug}`,
+            gross,
+            platformFee,
+            creatorNet,
+            nowIso,
+          );
+
+        const peerWallet = this.getWallet(input.peerCreatorUserId);
+        if (peerWallet) {
+          const nextPeerBal = peerWallet.balanceMicrocredits + creatorNet;
+          this.db.raw
+            .prepare("UPDATE credit_wallets SET balance_microcredits = ?, updated_at = ? WHERE user_id = ?")
+            .run(nextPeerBal, nowIso, input.peerCreatorUserId);
+          this.db.raw
+            .prepare(
+              `INSERT INTO credit_transactions
+               (id, user_id, tx_type, amount_microcredits, balance_after_microcredits,
+                idempotency_key, reference_type, reference_id, metadata_json, created_at)
+               VALUES (?, ?, 'creator_earning', ?, ?, ?, 'peer_execution', ?, ?, ?)`,
+            )
+            .run(
+              crypto.randomUUID(),
+              input.peerCreatorUserId,
+              creatorNet,
+              nextPeerBal,
+              `peer_earning:${input.executionId}:${input.peerNetworkId}`,
+              input.executionId,
+              JSON.stringify({ peerSlug: input.peerSlug, platformFeeMicrocredits: platformFee }),
+              nowIso,
+            );
+        }
+      }
+
+      return { chargedMicrocredits: gross, platformFeeMicrocredits: platformFee, creatorNetMicrocredits: creatorNet };
     });
   }
 

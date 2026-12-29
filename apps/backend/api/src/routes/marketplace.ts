@@ -4,8 +4,10 @@ import {
   CreatorProfileRepository,
   MarketplaceRepository,
   NetworkRepository,
+  PublishRepository,
   type AgentMeshDatabase,
 } from "@agentmesh/db";
+import type { ResolvedNetwork } from "@agentmesh/shared";
 import { PaginationQuerySchema } from "@agentmesh/shared";
 import { z } from "zod";
 import type { AppConfig } from "../config.js";
@@ -28,6 +30,7 @@ export function registerMarketplaceRoutes(
   const { db, config, requireAuth } = deps;
   const marketplace = new MarketplaceRepository(db);
   const networks = new NetworkRepository(db);
+  const publishes = new PublishRepository(db);
   const billing = new BillingRepository(db);
   const creators = new CreatorProfileRepository(db);
   const baseOrigin = config.publicSiteUrl.replace(/\/+$/, "");
@@ -65,10 +68,27 @@ export function registerMarketplaceRoutes(
     }
     const plans = billing.listPricingPlans(detail.networkId);
     const reviews = marketplace.listReviews(detail.networkId);
+    // Expose only the public front-agent input JSON schema (never private instructions/prompts).
+    let inputSchema: Record<string, unknown> | null = null;
+    if (detail.latestPublishedVersion) {
+      const ver = publishes.findVersion(detail.networkId, detail.latestPublishedVersion);
+      if (ver?.resolvedNetworkJson) {
+        try {
+          const resolved = JSON.parse(ver.resolvedNetworkJson) as ResolvedNetwork;
+          const params = resolved.tools[0]?.function?.parameters;
+          if (params && typeof params === "object") {
+            inputSchema = params as Record<string, unknown>;
+          }
+        } catch {
+          inputSchema = null;
+        }
+      }
+    }
     return {
       listing: detail,
       pricingPlans: plans,
       reviews,
+      inputSchema,
       urls: {
         manifest: `${baseOrigin}/networks/${detail.slug}/agent-manifest.json`,
         networkJson:

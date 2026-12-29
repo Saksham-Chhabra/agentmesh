@@ -83,6 +83,77 @@ test("Pricing plan edit/deactivate, live subscriptions with allowance, creator p
       referenceId: "seed",
     });
 
+    // Public and private networks CANNOT be paid (only discoverable)
+    const minimalDraft = {
+      frontAgent: "main",
+      tags: [],
+      license: "Apache-2.0",
+      modelTier: "caller_default",
+      temperature: 0.1,
+      maxTokens: 1024,
+      maxSteps: 8,
+      maxIterations: 4,
+      maxDelegationDepth: 2,
+      maxExecutionSeconds: 30,
+      maxAttempts: 1,
+      maxBudgetMicrocredits: 50_000,
+      commonReplacements: {},
+      privateContextPolicy: "deny_by_default",
+      peers: [],
+      agents: [
+        {
+          name: "main",
+          description: "Main",
+          instructions: "Help",
+          command: "Run",
+          inputSchema: { type: "object" },
+          modelTier: "caller_default",
+          timeoutSeconds: 30,
+          maxInvocations: 4,
+          privateContextPolicy: "deny_by_default",
+          privateContextKeys: [],
+          mcpToolRefs: [],
+          delegatesTo: [],
+          peerRefs: [],
+        },
+      ],
+    };
+    const badPublic = await app.inject({
+      method: "POST",
+      url: "/api/v1/networks",
+      headers: { authorization: `Bearer ${devToken}` },
+      payload: {
+        slug: "bad-public-paid",
+        title: "Bad Public Paid",
+        description: "Must fail",
+        category: "ops",
+        visibility: "public",
+        pricingMode: "per_execution",
+        priceMicrocredits: 1000,
+        draftDefinition: minimalDraft,
+      },
+    });
+    assert.equal(badPublic.statusCode, 422);
+    assert.equal(badPublic.json().error, "INVALID_PRICING_VISIBILITY");
+
+    const badPrivate = await app.inject({
+      method: "POST",
+      url: "/api/v1/networks",
+      headers: { authorization: `Bearer ${devToken}` },
+      payload: {
+        slug: "bad-private-paid",
+        title: "Bad Private Paid",
+        description: "Must fail",
+        category: "ops",
+        visibility: "private",
+        pricingMode: "subscription",
+        priceMicrocredits: 1000,
+        draftDefinition: minimalDraft,
+      },
+    });
+    assert.equal(badPrivate.statusCode, 422);
+    assert.equal(badPrivate.json().error, "INVALID_PRICING_VISIBILITY");
+
     // Create & publish network
     const netRes = await app.inject({
       method: "POST",
@@ -93,7 +164,7 @@ test("Pricing plan edit/deactivate, live subscriptions with allowance, creator p
         title: "Billing Demo Mesh",
         description: "Tests plans, subscriptions, and payouts",
         category: "ops",
-        visibility: "public",
+        visibility: "discoverable",
         pricingMode: "subscription",
         priceMicrocredits: 2_000_000,
         draftDefinition: {
@@ -141,6 +212,37 @@ test("Pricing plan edit/deactivate, live subscriptions with allowance, creator p
       payload: { version: "1.0.0" },
     });
 
+    // Changing price directly on a published version MUST fail with 409 PRICE_LOCKED_FOR_VERSION
+    const lockedPatch = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/networks/${netId}`,
+      headers: { authorization: `Bearer ${devToken}` },
+      payload: { priceMicrocredits: 5_000_000 },
+    });
+    assert.equal(lockedPatch.statusCode, 409);
+    assert.equal(lockedPatch.json().error, "PRICE_LOCKED_FOR_VERSION");
+
+    // Changing price WITH a new semver version publish succeeds and keeps v1.0.0 snapshot intact
+    const bumpPub = await app.inject({
+      method: "POST",
+      url: `/api/v1/networks/${netId}/publish`,
+      headers: { authorization: `Bearer ${devToken}` },
+      payload: { version: "1.0.1", priceMicrocredits: 3_000_000 },
+    });
+    assert.equal(bumpPub.statusCode, 201);
+    const v1Detail = await app.inject({
+      method: "GET",
+      url: `/api/v1/networks/${netId}/versions/1.0.0`,
+      headers: { authorization: `Bearer ${devToken}` },
+    });
+    const v2Detail = await app.inject({
+      method: "GET",
+      url: `/api/v1/networks/${netId}/versions/1.0.1`,
+      headers: { authorization: `Bearer ${devToken}` },
+    });
+    assert.equal(v1Detail.json().snapshot.priceMicrocredits, 2_000_000);
+    assert.equal(v2Detail.json().snapshot.priceMicrocredits, 3_000_000);
+
     // Create, edit, deactivate, reactivate pricing plan
     const pCreate = await app.inject({
       method: "POST",
@@ -154,6 +256,7 @@ test("Pricing plan edit/deactivate, live subscriptions with allowance, creator p
       },
     });
     assert.equal(pCreate.statusCode, 201);
+    assert.equal(pCreate.json().bumpedVersion, "1.0.2");
     const planId: string = pCreate.json().plan.id;
 
     const pEdit = await app.inject({
@@ -163,8 +266,15 @@ test("Pricing plan edit/deactivate, live subscriptions with allowance, creator p
       payload: { name: "Starter Plus", basePriceMicrocredits: 4_000_000, monthlyAllowanceInvocations: 2 },
     });
     assert.equal(pEdit.statusCode, 200);
+    assert.equal(pEdit.json().bumpedVersion, "1.0.3");
     assert.equal(pEdit.json().plan.name, "Starter Plus");
     assert.equal(pEdit.json().plan.basePriceMicrocredits, 4_000_000);
+    // Single active plan invariant: creating a second plan deactivates the first
+    const activeOnly = await app.inject({
+      method: "GET",
+      url: `/api/v1/networks/${netId}/pricing-plans`,
+    });
+    assert.equal(activeOnly.json().plans.length, 1);
 
     const pDel = await app.inject({
       method: "DELETE",

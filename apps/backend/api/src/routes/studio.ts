@@ -192,6 +192,14 @@ export function registerStudioRoutes(
     const body = CreateNetworkRequestSchema.parse(request.body);
     const userId = request.authSession!.userId;
 
+    if (body.visibility !== "discoverable" && body.pricingMode !== "free_local") {
+      return reply.code(422).send({
+        error: "INVALID_PRICING_VISIBILITY",
+        message:
+          "Only discoverable agents can be paid (per_execution or subscription). Public and private agents must use free_local.",
+      });
+    }
+
     if (networks.findBySlug(body.slug)) {
       return reply.code(409).send({ error: "SLUG_EXISTS", message: `Network slug "${body.slug}" is already taken.` });
     }
@@ -251,6 +259,26 @@ export function registerStudioRoutes(
     }
 
     const body = UpdateNetworkRequestSchema.parse(request.body);
+    const nextVisibility = body.visibility ?? existing.visibility;
+    const nextPricingMode = body.pricingMode ?? existing.pricingMode;
+    if (nextVisibility !== "discoverable" && nextPricingMode !== "free_local") {
+      return reply.code(422).send({
+        error: "INVALID_PRICING_VISIBILITY",
+        message:
+          "Only discoverable agents can be paid (per_execution or subscription). Public and private agents must use free_local.",
+      });
+    }
+    if (existing.latestPublishedVersion) {
+      const pricingModeChanged = body.pricingMode !== undefined && body.pricingMode !== existing.pricingMode;
+      const priceChanged =
+        body.priceMicrocredits !== undefined && body.priceMicrocredits !== existing.priceMicrocredits;
+      if (pricingModeChanged || priceChanged) {
+        return reply.code(409).send({
+          error: "PRICE_LOCKED_FOR_VERSION",
+          message: `Pricing cannot change on published version v${existing.latestPublishedVersion}. Publish a new semver version to change pricing.`,
+        });
+      }
+    }
     const nextDraft = body.draftDefinition ?? existing.draftDefinition;
     const compiled = nextDraft
       ? compileDraft(

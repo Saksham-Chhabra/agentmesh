@@ -2,6 +2,28 @@ import crypto from "node:crypto";
 import type { ResolvedNetwork } from "@agentmesh/shared";
 import type { AgentMeshDatabase } from "../database.js";
 
+export interface VersionMetadataSnapshot {
+  pricingMode: "free_local" | "per_execution" | "subscription";
+  priceMicrocredits: number;
+  visibility: "public" | "discoverable" | "private";
+  frontAgent: string;
+  agentCount: number;
+  modelTier: string;
+  maxSteps: number;
+  maxDelegationDepth: number;
+  maxExecutionSeconds: number;
+  maxTokens: number;
+  activePlans: Array<{
+    name: string;
+    billingMode: string;
+    basePriceMicrocredits: number;
+    per1kInputMicrocredits: number;
+    per1kOutputMicrocredits: number;
+    toolCallMicrocredits: number;
+    monthlyAllowanceInvocations: number | null;
+  }>;
+}
+
 export interface PublishedVersionRecord {
   id: string;
   networkId: string;
@@ -10,6 +32,7 @@ export interface PublishedVersionRecord {
   isPublished: boolean;
   publishedAt: string | null;
   createdAt: string;
+  snapshot: VersionMetadataSnapshot | null;
   artifacts: Array<{
     artifactType: "network_json" | "agent_manifest" | "links_json" | "documentation";
     publicUrl: string | null;
@@ -127,9 +150,7 @@ export class PublishRepository {
         ? "private_auth"
         : input.pricingMode === "free_local"
           ? "browser_public"
-          : input.visibility === "public"
-            ? "hybrid"
-            : "hosted_paid";
+          : "hosted_paid";
 
     const capabilities = input.resolvedNetwork.tools.map((a) => a.name);
     const modelReqs = Array.from(
@@ -230,6 +251,7 @@ export class PublishRepository {
         isPublished: true,
         publishedAt: now,
         createdAt: now,
+        snapshot: (input.manifestEntry._snapshot as VersionMetadataSnapshot | undefined) ?? null,
         artifacts: input.artifacts.map((a) => ({
           artifactType: a.artifactType,
           publicUrl: a.publicUrl,
@@ -244,7 +266,8 @@ export class PublishRepository {
   public listVersions(networkId: string): PublishedVersionRecord[] {
     const versionRows = this.db.raw
       .prepare(
-        `SELECT id, network_id, version, checksum_sha256, is_published, published_at, created_at
+        `SELECT id, network_id, version, checksum_sha256, is_published, published_at, created_at,
+                manifest_entry_json, resolved_network_json
          FROM network_versions
          WHERE network_id = ?
          ORDER BY created_at DESC`,
@@ -257,6 +280,8 @@ export class PublishRepository {
         is_published: number;
         published_at: string | null;
         created_at: string;
+        manifest_entry_json: string | null;
+        resolved_network_json: string | null;
       }>(networkId);
 
     const artifactRows = this.db.raw
@@ -287,16 +312,43 @@ export class PublishRepository {
       byVersion.set(a.version, list);
     }
 
-    return versionRows.map((v) => ({
-      id: v.id,
-      networkId: v.network_id,
-      version: v.version,
-      checksumSha256: v.checksum_sha256,
-      isPublished: v.is_published === 1,
-      publishedAt: v.published_at,
-      createdAt: v.created_at,
-      artifacts: byVersion.get(v.version) ?? [],
-    }));
+    return versionRows.map((v) => {
+      let snapshot: VersionMetadataSnapshot | null = null;
+      try {
+        const entry = v.manifest_entry_json ? (JSON.parse(v.manifest_entry_json) as Record<string, unknown>) : null;
+        if (entry && entry._snapshot && typeof entry._snapshot === "object") {
+          snapshot = entry._snapshot as VersionMetadataSnapshot;
+        } else if (v.resolved_network_json) {
+          const resolved = JSON.parse(v.resolved_network_json) as ResolvedNetwork;
+          snapshot = {
+            pricingMode: "free_local",
+            priceMicrocredits: 0,
+            visibility: "public",
+            frontAgent: resolved.tools[0]?.name ?? "",
+            agentCount: resolved.tools.length,
+            modelTier: "caller_default",
+            maxSteps: resolved.max_steps ?? 0,
+            maxDelegationDepth: 0,
+            maxExecutionSeconds: resolved.max_execution_seconds ?? 0,
+            maxTokens: resolved.llm_config?.max_tokens ?? 0,
+            activePlans: [],
+          };
+        }
+      } catch {
+        snapshot = null;
+      }
+      return {
+        id: v.id,
+        networkId: v.network_id,
+        version: v.version,
+        checksumSha256: v.checksum_sha256,
+        isPublished: v.is_published === 1,
+        publishedAt: v.published_at,
+        createdAt: v.created_at,
+        snapshot,
+        artifacts: byVersion.get(v.version) ?? [],
+      };
+    });
   }
 
   public listPublicManifestNetworks(): PublicNetworkCatalogRow[] {
