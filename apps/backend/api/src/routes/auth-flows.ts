@@ -3,6 +3,8 @@ import {
   AuditRepository,
   AuthTokenRepository,
   BillingRepository,
+  NetworkRepository,
+  PlaygroundRepository,
   SessionRepository,
   UserRepository,
   type AgentMeshDatabase,
@@ -199,6 +201,53 @@ export function registerAuthFlowRoutes(
       return { ok: true, revokedSessions: revokedCount };
     },
   );
+
+  const networks = new NetworkRepository(db);
+  const playground = new PlaygroundRepository(db);
+
+  // Authenticated personal data export (GDPR Art. 20 / CCPA data portability).
+  // Never exports password hashes, raw session tokens, or API key secrets.
+  app.get("/api/v1/auth/export-data", { preHandler: requireAuth }, async (request) => {
+    const userId = request.authSession!.userId;
+    const profile = users.findById(userId);
+    const wallet = billing.getWallet(userId);
+    const transactions = billing.listTransactions(userId, 500, 0).items;
+    const activeSessions = sessions.listActiveByUser(userId, request.authSession!.sessionId);
+    const threads = playground.listThreadsByUser(userId, 200).map((t) =>
+      playground.getThreadWithMessages(userId, t.id),
+    );
+    const ownedNetworks = networks.listByOwner(userId).map((n) => ({
+      id: n.id,
+      slug: n.slug,
+      title: n.title,
+      visibility: n.visibility,
+      pricingMode: n.pricingMode,
+      priceMicrocredits: n.priceMicrocredits,
+      status: n.status,
+      latestPublishedVersion: n.latestPublishedVersion,
+      createdAt: n.createdAt,
+      updatedAt: n.updatedAt,
+    }));
+
+    audits.record({
+      actorUserId: userId,
+      action: "auth.data_exported",
+      resourceType: "user",
+      resourceId: userId,
+      status: "success",
+      ipAddress: request.ip ?? null,
+    });
+
+    return {
+      exportedAt: new Date().toISOString(),
+      user: profile,
+      wallet,
+      transactions,
+      activeSessions,
+      ownedNetworks,
+      playgroundThreads: threads.filter(Boolean),
+    };
+  });
 
   // ---------------------------------------------------------------------------
   // STRICTLY NON-PRODUCTION DEV HELPERS (never mounted when NODE_ENV=production)

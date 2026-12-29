@@ -27,6 +27,7 @@ import { registerApiKeyRoutes } from "./routes/api-keys.js";
 import { registerAuthFlowRoutes } from "./routes/auth-flows.js";
 import { registerBillingRoutes } from "./routes/billing.js";
 import { registerMarketplaceRoutes } from "./routes/marketplace.js";
+import { registerPlaygroundRoutes } from "./routes/playground.js";
 import { registerPublishRoutes } from "./routes/publish.js";
 import { registerStudioRoutes } from "./routes/studio.js";
 import { generateSessionToken, hashPassword, hashSessionToken, verifyPassword } from "./security.js";
@@ -113,7 +114,14 @@ export async function buildApp(options?: {
   app.decorateRequest("rawSessionToken", null);
 
   await app.register(helmet, {
-    contentSecurityPolicy: false,
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'none'"],
+        frameAncestors: ["'none'"],
+      },
+    },
+    referrerPolicy: { policy: "no-referrer" },
+    hsts: config.nodeEnv === "production" ? { maxAge: 31_536_000, includeSubDomains: true } : false,
     crossOriginResourcePolicy: { policy: "cross-origin" },
   });
 
@@ -619,6 +627,9 @@ export async function buildApp(options?: {
 
   // API Keys Management (SHA-256 hashed developer keys)
   registerApiKeyRoutes(app, { db, requireAuth });
+
+  // Account-backed Playground chat history & session-authenticated hosted execution proxy
+  registerPlaygroundRoutes(app, { db, config, fetchImpl: options?.fetchImpl, requireAuth });
 
   // Graceful DB shutdown when Fastify closes
   app.addHook("onClose", async () => {

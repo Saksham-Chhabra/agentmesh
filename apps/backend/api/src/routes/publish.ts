@@ -4,6 +4,7 @@ import path from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
   AuditRepository,
+  BillingRepository,
   NetworkRepository,
   PublishRepository,
   UserRepository,
@@ -32,6 +33,8 @@ const PublishRequestSchema = z
   .object({
     version: SemverSchema,
     documentationMd: z.string().max(50_000).optional(),
+    pricingMode: z.enum(["free_local", "per_execution", "subscription"]).optional(),
+    priceMicrocredits: z.number().int().min(0).max(1_000_000_000).optional(),
   })
   .strict();
 
@@ -47,8 +50,20 @@ function sha256(content: string): string {
   return crypto.createHash("sha256").update(content, "utf8").digest("hex");
 }
 
-function setPublicCors(reply: FastifyReply): void {
-  reply.header("Access-Control-Allow-Origin", "*");
+function setPublicCors(
+  reply: FastifyReply,
+  origin?: string,
+  allowedOrigins: readonly string[] = [],
+): void {
+  if (origin && allowedOrigins.includes(origin)) {
+    reply.header("Access-Control-Allow-Origin", origin);
+    reply.header("Access-Control-Allow-Credentials", "true");
+    reply.header("Vary", "Origin");
+  } else {
+    // Wildcard '*' MUST NEVER be paired with Access-Control-Allow-Credentials: true.
+    reply.removeHeader("Access-Control-Allow-Credentials");
+    reply.header("Access-Control-Allow-Origin", "*");
+  }
   reply.header("Access-Control-Allow-Methods", "GET, OPTIONS");
   reply.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
 }
@@ -75,6 +90,7 @@ export function registerPublishRoutes(
 
   const networks = new NetworkRepository(db);
   const publishes = new PublishRepository(db);
+  const billing = new BillingRepository(db);
   const users = new UserRepository(db);
   const audits = new AuditRepository(db);
   const creatorGuard = [requireAuth, requireRole(["developer", "admin"])];
@@ -126,7 +142,17 @@ export function registerPublishRoutes(
     }
 
     if (network.visibility === "public") {
-      return { allowed: true, status: 200 };
+      if (network.pricingMode === "free_local") {
+        return { allowed: true, status: 200 };
+      }
+      // Paid networks keep manifest/listing public for discovery, but protect raw network.json
+      // so callers cannot bypass the creator fee by running it free in Browser Local.
+      return {
+        allowed: false,
+        status: 403,
+        reason:
+          "Paid agent definitions are protected. Run this agent via the Hosted runtime (platform models or Hosted BYOK).",
+      };
     }
 
     const session = extractOptionalSession(request);
@@ -172,6 +198,16 @@ export function registerPublishRoutes(
       if (!network || (network.ownerUserId !== session.userId && session.role !== "admin")) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Network not found." });
       }
+      const targetPricingMode = body.pricingMode ?? network.pricingMode;
+      const targetPriceMicrocredits =
+        targetPricingMode === "free_local" ? 0 : (body.priceMicrocredits ?? network.priceMicrocredits);
+      if (network.visibility !== "discoverable" && targetPricingMode !== "free_local") {
+        return reply.code(422).send({
+          error: "INVALID_PRICING_VISIBILITY",
+          message:
+            "Only discoverable agents can be paid (per_execution or subscription). Public and private agents must use free_local.",
+        });
+      }
       if (!network.draftDefinition) {
         return reply.code(422).send({ error: "EMPTY_DRAFT", message: "Network has no draft definition." });
       }
@@ -180,6 +216,20 @@ export function registerPublishRoutes(
           error: "VERSION_EXISTS",
           message: `Version ${body.version} is already published and immutable. Bump the semver version.`,
         });
+      }
+      // Apply new pricing atomically with the new semver version publish.
+      if (
+        targetPricingMode !== network.pricingMode ||
+        targetPriceMicrocredits !== network.priceMicrocredits
+      ) {
+        const updatedNet = networks.update(network.id, {
+          pricingMode: targetPricingMode,
+          priceMicrocredits: targetPriceMicrocredits,
+        });
+        if (updatedNet) {
+          network.pricingMode = updatedNet.pricingMode;
+          network.priceMicrocredits = updatedNet.priceMicrocredits;
+        }
       }
 
       const resolved = buildResolvedNetworkFromDraft(
@@ -301,6 +351,29 @@ export function registerPublishRoutes(
         });
       }
 
+      const activePlans = billing.listPricingPlans(network.id, false).map((p) => ({
+        name: p.name,
+        billingMode: p.billingMode,
+        basePriceMicrocredits: p.basePriceMicrocredits,
+        per1kInputMicrocredits: p.per1kInputMicrocredits,
+        per1kOutputMicrocredits: p.per1kOutputMicrocredits,
+        toolCallMicrocredits: p.toolCallMicrocredits,
+        monthlyAllowanceInvocations: p.monthlyAllowanceInvocations,
+      }));
+      const versionSnapshot = {
+        pricingMode: network.pricingMode,
+        priceMicrocredits: network.priceMicrocredits,
+        visibility: network.visibility,
+        frontAgent: check.result.frontAgent!,
+        agentCount: check.normalized.tools.length,
+        modelTier: network.draftDefinition.modelTier,
+        maxSteps: network.draftDefinition.maxSteps,
+        maxDelegationDepth: network.draftDefinition.maxDelegationDepth,
+        maxExecutionSeconds: network.draftDefinition.maxExecutionSeconds,
+        maxTokens: network.draftDefinition.maxTokens,
+        activePlans,
+      };
+
       const published = publishes.publishVersion({
         networkId: network.id,
         slug: network.slug,
@@ -309,7 +382,7 @@ export function registerPublishRoutes(
         pricingMode: network.pricingMode,
         hoconSource,
         resolvedNetwork: check.normalized,
-        manifestEntry: manifestEntry as Record<string, unknown>,
+        manifestEntry: { ...(manifestEntry as Record<string, unknown>), _snapshot: versionSnapshot },
         linksJson: linksManifest as Record<string, unknown> | null,
         documentationMd: body.documentationMd ?? null,
         artifacts,
@@ -371,10 +444,14 @@ export function registerPublishRoutes(
       if (!ver) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Version not found." });
       }
+      const parsedEntry = ver.manifestEntryJson
+        ? (JSON.parse(ver.manifestEntryJson) as Record<string, unknown>)
+        : null;
       return {
         version: ver.version,
         checksumSha256: ver.checksumSha256,
         publishedAt: ver.publishedAt,
+        snapshot: parsedEntry?._snapshot ?? null,
         hoconSource: ver.hoconSource,
         resolvedJson: JSON.parse(ver.resolvedNetworkJson),
         linksJson: ver.linksJson ? JSON.parse(ver.linksJson) : null,
@@ -463,8 +540,8 @@ export function registerPublishRoutes(
   // ---------------------------------------------------------------------------
   // Public WWAW Discovery & HTTPS CORS Artifact Host
   // ---------------------------------------------------------------------------
-  app.get("/.well-known/agent-manifest.json", async (_request, reply) => {
-    setPublicCors(reply);
+  app.get("/.well-known/agent-manifest.json", async (request, reply) => {
+    setPublicCors(reply, request.headers.origin, config.corsAllowedOrigins);
     reply.header("Cache-Control", "public, max-age=30");
 
     const entries = publishes.listPublicManifestNetworks().map(buildManifestEntry);
@@ -488,7 +565,7 @@ export function registerPublishRoutes(
   });
 
   app.get<{ Params: { slug: string } }>("/networks/:slug/agent-manifest.json", async (request, reply) => {
-    setPublicCors(reply);
+    setPublicCors(reply, request.headers.origin, config.corsAllowedOrigins);
     const network = networks.findBySlug(request.params.slug);
     if (!network || network.status !== "published" || network.visibility === "private" || !network.latestPublishedVersion) {
       return reply.code(404).send({ error: "NOT_FOUND", message: "Public network manifest not found." });
@@ -522,7 +599,7 @@ export function registerPublishRoutes(
   app.get<{ Params: { slug: string; version: string } }>(
     "/networks/:slug/:version/network.json",
     async (request, reply) => {
-      setPublicCors(reply);
+      setPublicCors(reply, request.headers.origin, config.corsAllowedOrigins);
       const network = networks.findBySlug(request.params.slug);
       if (!network) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Network not found." });
@@ -543,7 +620,12 @@ export function registerPublishRoutes(
       if (!ver) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Version not found." });
       }
-      reply.header("Cache-Control", network.visibility === "public" ? "public, max-age=300, immutable" : "private, no-store");
+      reply.header(
+        "Cache-Control",
+        network.visibility === "public" && network.pricingMode === "free_local"
+          ? "public, max-age=300, immutable"
+          : "private, no-store",
+      );
       reply.header("ETag", `"${ver.checksumSha256}"`);
       reply.header("Content-Type", "application/json; charset=utf-8");
       return ver.resolvedNetworkJson;
@@ -553,7 +635,7 @@ export function registerPublishRoutes(
   app.get<{ Params: { slug: string; version: string } }>(
     "/networks/:slug/:version/links.json",
     async (request, reply) => {
-      setPublicCors(reply);
+      setPublicCors(reply, request.headers.origin, config.corsAllowedOrigins);
       const network = networks.findBySlug(request.params.slug);
       if (!network) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Network not found." });
@@ -582,7 +664,7 @@ export function registerPublishRoutes(
   app.get<{ Params: { slug: string; version: string } }>(
     "/networks/:slug/:version/bundle",
     async (request, reply) => {
-      setPublicCors(reply);
+      setPublicCors(reply, request.headers.origin, config.corsAllowedOrigins);
       const network = networks.findBySlug(request.params.slug);
       if (!network || network.visibility === "private" || network.status !== "published") {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Public bundle not found." });
@@ -618,8 +700,8 @@ export function registerPublishRoutes(
   );
 
   // Explicit CORS preflight for public WWAW routes
-  app.options("/networks/*", async (_req, reply) => {
-    setPublicCors(reply);
+  app.options("/networks/*", async (req, reply) => {
+    setPublicCors(reply, req.headers.origin, config.corsAllowedOrigins);
     return reply.code(204).send();
   });
 }
