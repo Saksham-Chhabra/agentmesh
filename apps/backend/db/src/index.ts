@@ -13,6 +13,7 @@ export {
   type NetworkPermissionRecord,
   type PublicNetworkCatalogRow,
   type PublishedVersionRecord,
+  type VersionMetadataSnapshot,
 } from "./repositories/publish.repository.js";
 export {
   BillingRepository,
@@ -39,3 +40,9 @@ export {
   type PaymentOrderRecord,
   type PaymentOrderStatus,
 } from "./repositories/payment-order.repository.js";
+export {
+  PlaygroundRepository,
+  type PlaygroundMessageRecord,
+  type PlaygroundThreadDetail,
+  type PlaygroundThreadSummary,
+} from "./repositories/playground.repository.js";
