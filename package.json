@@ -12,8 +12,7 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "dev:api": "npm --workspace=@agentmesh/api run dev",
-    "dev:web": "npm --workspace=@agentmesh/web run dev",
+    "start": "node scripts/run-mode.mjs",
     "build": "npm --workspace=@agentmesh/shared run build && npm --workspace=@agentmesh/db run build && npm --workspace=@agentmesh/model-router run build && npm --workspace=@agentmesh/browser-runtime run build && npm --workspace=@agentmesh/hosted-runtime run build && npm --workspace=@agentmesh/api run build && npm --workspace=@agentmesh/web run build",
     "build:packages": "npm --workspace=@agentmesh/shared run build && npm --workspace=@agentmesh/db run build && npm --workspace=@agentmesh/model-router run build && npm --workspace=@agentmesh/browser-runtime run build && npm --workspace=@agentmesh/hosted-runtime run build",
     "typecheck": "npm run build:packages && npm --workspace=@agentmesh/api run typecheck && npm --workspace=@agentmesh/web run typecheck",
