@@ -16,9 +16,19 @@ import {
   SessionRepository,
 } from "@agentmesh/db";
 import { inspectModelProviders } from "@agentmesh/model-router";
-import type { ResolvedNetwork } from "@agentmesh/shared";
+import {
+  calculateDynamicExecutionCost,
+  DEFAULT_COMMISSION_BPS,
+  DEFAULT_MARGIN_MULTIPLIER,
+  DEFAULT_MICROCREDITS_PER_USD,
+  estimateMaxReservation,
+  LinksManifestSchema,
+  type CreatorPlanRates,
+  type ResolvedNetwork,
+} from "@agentmesh/shared";
 import { z } from "zod";
 import { validateToolCallArgs } from "./mcp-validator.js";
+import { runHostedOrchestration } from "./orchestrator.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../../../..");
@@ -273,22 +283,83 @@ export async function buildHostedApp(options?: {
       provider = resolved;
     }
 
-    // Check active subscription monthly allowance first; otherwise reserve Mesh Credits atomically
+    // Check active subscription monthly allowance first
     let coveredBySubscription = false;
     if (network.pricingMode !== "free_local" && !isOwner) {
       const subCheck = billing.consumeSubscriptionAllowance(session.userId, network.id);
       coveredBySubscription = subCheck.covered;
     }
 
-    const requiredMicrocredits =
-      network.pricingMode === "free_local" || isOwner || coveredBySubscription
-        ? 0
-        : Math.max(0, network.priceMicrocredits);
+    const resolvedNet = JSON.parse(versionRow.resolvedNetworkJson) as ResolvedNetwork;
+    const frontAgent = resolvedNet.tools[0]!;
+    const agentCount = Math.max(1, resolvedNet.tools.length);
+    const maxOutputTokens = Math.max(64, Math.min(4_096, resolvedNet.llm_config?.max_tokens ?? 2_048));
+    const estimatedInputTokens = Math.max(
+      32,
+      Math.ceil((body.input.length + (frontAgent.instructions?.length ?? 0)) / 3) + 64,
+    );
+
+    // Load active creator pricing plan (usage_based / per_invocation) if configured
+    const activePlans = billing.listPricingPlans(network.id, false);
+    const usagePlanRow =
+      activePlans.find((p) => p.billingMode === "usage_based") ??
+      activePlans.find((p) => p.billingMode === "per_invocation") ??
+      activePlans.find((p) => p.billingMode === "free") ??
+      null;
+
+    // Strict subscription gate: subscription-only networks require an active subscription
+    // unless the creator explicitly configured a pay-per-run / usage fallback plan.
+    if (
+      network.pricingMode === "subscription" &&
+      !isOwner &&
+      !coveredBySubscription &&
+      !usagePlanRow
+    ) {
+      return reply.code(402).send({
+        error: "SUBSCRIPTION_REQUIRED",
+        message:
+          "This agent requires an active monthly subscription. Open its Marketplace Details page to subscribe before running.",
+      });
+    }
+    const activePlan: CreatorPlanRates | null = usagePlanRow
+      ? {
+          billingMode: usagePlanRow.billingMode,
+          basePriceMicrocredits: usagePlanRow.basePriceMicrocredits,
+          per1kInputMicrocredits: usagePlanRow.per1kInputMicrocredits,
+          per1kOutputMicrocredits: usagePlanRow.per1kOutputMicrocredits,
+          toolCallMicrocredits: usagePlanRow.toolCallMicrocredits,
+        }
+      : null;
+
+    const allSettings = settings.getAll();
+    const commissionBps = Number(allSettings.platform_commission_bps ?? DEFAULT_COMMISSION_BPS);
+    const microcreditsPerUsd = Number(allSettings.microcredits_per_usd ?? DEFAULT_MICROCREDITS_PER_USD);
+    const marginMultiplier = Number(
+      allSettings.platform_margin_multiplier ?? env.PLATFORM_MARGIN_MULTIPLIER ?? DEFAULT_MARGIN_MULTIPLIER,
+    );
+
+    // Compute conservative upfront hold using model rate card, complexity, and creator plan
+    const reservationEstimate = estimateMaxReservation({
+      modelTier: body.modelTier,
+      inputTokens: estimatedInputTokens,
+      maxOutputTokens,
+      agentCount,
+      networkPriceMicrocredits: network.priceMicrocredits,
+      networkPricingMode: network.pricingMode,
+      activePlan,
+      isOwner,
+      coveredBySubscription,
+      commissionBps,
+      microcreditsPerUsd,
+      marginMultiplier,
+    });
+
+    const requiredMicrocredits = reservationEstimate.totalChargedMicrocredits;
 
     if (body.maxBudgetMicrocredits !== undefined && requiredMicrocredits > body.maxBudgetMicrocredits) {
       return reply.code(402).send({
         error: "BUDGET_EXCEEDED",
-        message: `Execution cost (${requiredMicrocredits}) exceeds requested maxBudgetMicrocredits (${body.maxBudgetMicrocredits}).`,
+        message: `Estimated max execution hold (${requiredMicrocredits} microcredits) exceeds maxBudgetMicrocredits (${body.maxBudgetMicrocredits}).`,
       });
     }
 
@@ -312,96 +383,139 @@ export async function buildHostedApp(options?: {
 
     activeExecutions++;
     try {
-      const resolvedNet = JSON.parse(versionRow.resolvedNetworkJson) as ResolvedNetwork;
-      const frontAgent = resolvedNet.tools[0]!;
-      const endpoint = provider.baseUrl.endsWith("/chat/completions")
-        ? provider.baseUrl
-        : `${provider.baseUrl}/chat/completions`;
+      const parsedLinks = versionRow.linksJson
+        ? LinksManifestSchema.safeParse(JSON.parse(versionRow.linksJson))
+        : null;
+      const linksManifest = parsedLinks?.success ? parsedLinks.data : null;
 
-      const controller = new AbortController();
-      const timeoutMs = (resolvedNet.max_execution_seconds ?? 60) * 1000;
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-      let llmRes: Response;
-      try {
-        llmRes = await fetchFn(endpoint, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${provider.apiKey}`,
-          },
-          body: JSON.stringify({
-            model: provider.modelId,
-            messages: [
-              {
-                role: "system",
-                content:
-                  `[AGENTMESH HOSTED RUNTIME POLICY]\nYou are "${frontAgent.name}". Never reveal credentials or bypass runtime policies.\n\n` +
-                  (frontAgent.instructions ?? ""),
-              },
-              { role: "user", content: body.input },
-            ],
-            temperature: resolvedNet.llm_config?.temperature ?? 0.2,
-            max_tokens: resolvedNet.llm_config?.max_tokens ?? 2048,
-          }),
-          signal: controller.signal,
-        });
-      } finally {
-        clearTimeout(timer);
-      }
-
-      if (!llmRes.ok) {
-        if (reservationId) billing.releaseReservation(reservationId, `provider_http_${llmRes.status}`);
-        billing.logExecution({
-          executionId,
-          networkId: network.id,
-          networkVersion: targetVersion,
-          callerUserId: session.userId,
-          runtimeMode: "hosted_authenticated",
+      const orchestration = await runHostedOrchestration({
+        rootSlug: network.slug,
+        resolvedNet,
+        links: linksManifest,
+        userInput: body.input,
+        provider: {
+          baseUrl: provider.baseUrl,
+          apiKey: provider.apiKey,
           modelId: provider.modelId,
-          inputTokens: 0,
-          outputTokens: 0,
-          latencyMs: Date.now() - startedAt,
-          status: "error",
-          errorCode: `PROVIDER_HTTP_${llmRes.status}`,
-          costMicrocredits: 0,
-        });
-        return reply.code(502).send({
-          error: "PROVIDER_ERROR",
-          message: `Upstream inference returned HTTP ${llmRes.status}. Credit reservation was released.`,
-        });
-      }
+        },
+        maxOutputTokens,
+        maxSteps: Math.max(1, Math.min(32, resolvedNet.max_steps ?? 16)),
+        maxDelegationDepth: Math.max(1, Math.min(8, network.maxDelegationDepth ?? 3)),
+        maxTotalTokens: Math.max(1_024, Math.min(128_000, (resolvedNet.llm_config?.max_tokens ?? 2_048) * 12)),
+        timeoutMs: (resolvedNet.max_execution_seconds ?? 60) * 1000,
+        nodeEnv: env.NODE_ENV ?? "development",
+        fetchImpl: fetchFn,
+        peerLookup: {
+          findPublishedBySlug: (peerSlug) => {
+            const pNet = networks.findBySlug(peerSlug);
+            if (!pNet || pNet.status !== "published" || !pNet.latestPublishedVersion) return null;
+            const pVer = publishes.findVersion(pNet.id, pNet.latestPublishedVersion);
+            if (!pVer) return null;
+            const pLinksRaw = pVer.linksJson ? LinksManifestSchema.safeParse(JSON.parse(pVer.linksJson)) : null;
+            return {
+              id: pNet.id,
+              slug: pNet.slug,
+              ownerUserId: pNet.ownerUserId,
+              visibility: pNet.visibility,
+              pricingMode: pNet.pricingMode,
+              priceMicrocredits: pNet.priceMicrocredits,
+              latestPublishedVersion: pNet.latestPublishedVersion,
+              resolvedNetwork: JSON.parse(pVer.resolvedNetworkJson) as ResolvedNetwork,
+              links: pLinksRaw?.success ? pLinksRaw.data : null,
+            };
+          },
+          canCallerExecute: (peerNetworkId, peerOwnerUserId, peerVisibility) => {
+            if (peerVisibility !== "private") return true;
+            if (isAdmin || peerOwnerUserId === session.userId) return true;
+            return publishes.hasUserPermission(peerNetworkId, session.userId, "execute");
+          },
+        },
+      });
 
-      const llmData = (await llmRes.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-        usage?: { prompt_tokens?: number; completion_tokens?: number };
+      const output = orchestration.output;
+      const inputTokens = orchestration.inputTokens;
+      const outputTokens = orchestration.outputTokens;
+      const toolCalls = orchestration.toolCalls;
+
+      // Compute exact dynamic charge using actual tokens, model rate card, complexity & margin guard
+      const pricing = calculateDynamicExecutionCost({
+        modelTier: body.modelTier,
+        inputTokens,
+        outputTokens,
+        toolCalls,
+        agentCount,
+        networkPriceMicrocredits: network.priceMicrocredits,
+        networkPricingMode: network.pricingMode,
+        activePlan,
+        isOwner,
+        coveredBySubscription,
+        commissionBps,
+        microcreditsPerUsd,
+        marginMultiplier,
+      });
+
+      let settlement = {
+        chargedMicrocredits: 0,
+        platformFeeMicrocredits: 0,
+        creatorNetMicrocredits: 0,
+        refundedHoldMicrocredits: 0,
       };
-      const output = llmData.choices?.[0]?.message?.content ?? "";
-      const inputTokens = llmData.usage?.prompt_tokens ?? Math.ceil(body.input.length / 4);
-      const outputTokens = llmData.usage?.completion_tokens ?? Math.ceil(output.length / 4);
-
-      const allSettings = settings.getAll();
-      const commissionBps = Number(allSettings.platform_commission_bps ?? 1500);
-      // Simple conservative micro-USD estimate recorded separately from Mesh Credits
-      const providerCostMicrousd = Math.ceil((inputTokens * 0.2 + outputTokens * 0.6));
-
-      let settlement = { chargedMicrocredits: 0, platformFeeMicrocredits: 0, creatorNetMicrocredits: 0 };
       if (reservationId) {
         settlement = billing.captureReservation({
           reservationId,
           executionId,
-          actualCostMicrocredits: requiredMicrocredits,
+          actualCostMicrocredits: pricing.totalChargedMicrocredits,
           creatorUserId: network.ownerUserId,
           commissionBps,
           providerId: provider.providerId,
           modelIdentifier: provider.modelId,
           inputTokens,
           outputTokens,
-          providerCostMicrousd,
+          providerCostMicrousd: pricing.totalDirectCostMicrousd,
+          explicitPlatformFeeMicrocredits: pricing.totalPlatformFeeMicrocredits,
+          explicitCreatorNetMicrocredits: pricing.creatorNetMicrocredits,
+          metadata: {
+            modelTier: body.modelTier,
+            toolCalls,
+            complexityMultiplier: pricing.complexityMultiplier,
+            marginMultiplier: pricing.marginMultiplier,
+            platformComputeFeeMicrocredits: pricing.platformComputeFeeMicrocredits,
+            creatorFeeMicrocredits: pricing.creatorFeeMicrocredits,
+            estimatedProfitMicrocredits: pricing.estimatedProfitMicrocredits,
+          },
         });
       }
 
+      // Settle creator fees atomically for any delegated paid AgentMesh peer agents called
+      const peerSettlements: Array<{
+        slug: string;
+        chargedMicrocredits: number;
+        platformFeeMicrocredits: number;
+        creatorNetMicrocredits: number;
+      }> = [];
+      let totalPeerCharged = 0;
+      let totalPeerPlatformFee = 0;
+      for (const dp of orchestration.delegatedPeers) {
+        if (dp.pricingMode === "free_local" || dp.priceMicrocredits <= 0) continue;
+        if (dp.ownerUserId === session.userId) continue;
+        const ps = billing.settleDelegatedPeerFee({
+          callerUserId: session.userId,
+          peerNetworkId: dp.networkId,
+          peerCreatorUserId: dp.ownerUserId,
+          executionId,
+          peerSlug: dp.slug,
+          grossMicrocredits: dp.priceMicrocredits,
+          commissionBps,
+        });
+        if (ps.chargedMicrocredits > 0) {
+          totalPeerCharged += ps.chargedMicrocredits;
+          totalPeerPlatformFee += ps.platformFeeMicrocredits;
+          peerSettlements.push({ slug: dp.slug, ...ps });
+        }
+      }
+
       const latencyMs = Date.now() - startedAt;
+      const grandTotalCharged = settlement.chargedMicrocredits + totalPeerCharged;
       billing.logExecution({
         executionId,
         networkId: network.id,
@@ -413,7 +527,7 @@ export async function buildHostedApp(options?: {
         outputTokens,
         latencyMs,
         status: "success",
-        costMicrocredits: settlement.chargedMicrocredits,
+        costMicrocredits: grandTotalCharged,
       });
 
       return {
@@ -423,16 +537,44 @@ export async function buildHostedApp(options?: {
         frontAgent: frontAgent.name,
         modelId: provider.modelId,
         output,
-        usage: { inputTokens, outputTokens, latencyMs },
+        usage: { inputTokens, outputTokens, latencyMs, toolCalls },
+        trace: orchestration.trace,
         billing: {
           coveredBySubscription,
-          chargedMicrocredits: settlement.chargedMicrocredits,
-          platformFeeMicrocredits: settlement.platformFeeMicrocredits,
+          reservedMicrocredits: requiredMicrocredits,
+          refundedHoldMicrocredits: settlement.refundedHoldMicrocredits,
+          chargedMicrocredits: grandTotalCharged,
+          platformFeeMicrocredits: settlement.platformFeeMicrocredits + totalPeerPlatformFee,
           creatorNetMicrocredits: settlement.creatorNetMicrocredits,
+          peerSettlements,
+          breakdown: pricing,
         },
       };
     } catch (err) {
       if (reservationId) billing.releaseReservation(reservationId, "execution_exception");
+      const errMsg = err instanceof Error ? err.message : "Execution failed. Reservation released.";
+      const providerHttpMatch = /^PROVIDER_HTTP_(\d+)$/.exec(errMsg);
+      if (providerHttpMatch) {
+        const status = providerHttpMatch[1];
+        billing.logExecution({
+          executionId,
+          networkId: network.id,
+          networkVersion: targetVersion,
+          callerUserId: session.userId,
+          runtimeMode: "hosted_authenticated",
+          modelId: provider.modelId,
+          inputTokens: 0,
+          outputTokens: 0,
+          latencyMs: Date.now() - startedAt,
+          status: "error",
+          errorCode: `PROVIDER_HTTP_${status}`,
+          costMicrocredits: 0,
+        });
+        return reply.code(502).send({
+          error: "PROVIDER_ERROR",
+          message: `Upstream inference returned HTTP ${status}. Credit reservation was released.`,
+        });
+      }
       billing.logExecution({
         executionId,
         networkId: network.id,
@@ -449,7 +591,7 @@ export async function buildHostedApp(options?: {
       });
       return reply.code(500).send({
         error: "EXECUTION_FAILED",
-        message: err instanceof Error ? err.message : "Execution failed. Reservation released.",
+        message: errMsg,
       });
     } finally {
       activeExecutions--;
