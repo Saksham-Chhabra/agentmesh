@@ -15,6 +15,7 @@ import {
 import {
   api,
   ApiError,
+  formatCredits,
   type ModelTier,
   type NetworkAgentNode,
   type NetworkDraftDefinition,
@@ -478,26 +479,22 @@ export function StudioView({
             className="field-input font-mono disabled:opacity-50"
           />
         </Field>
-        <Field label="Visibility">
+        <Field label="Visibility (Who can find & inspect)">
           <select
             value={visibility}
-            onChange={(e) => setVisibility(e.target.value as Visibility)}
+            onChange={(e) => {
+              const next = e.target.value as Visibility;
+              setVisibility(next);
+              if (next !== "discoverable" && pricingMode !== "free_local") {
+                setPricingMode("free_local");
+                setPriceMicrocredits(0);
+              }
+            }}
             className="field-input"
           >
-            <option value="public">public (open WWAW JSON)</option>
-            <option value="discoverable">discoverable (indexed, gated)</option>
-            <option value="private">private (auth only)</option>
-          </select>
-        </Field>
-        <Field label="Pricing Mode">
-          <select
-            value={pricingMode}
-            onChange={(e) => setPricingMode(e.target.value as PricingMode)}
-            className="field-input"
-          >
-            <option value="free_local">free_local (browser runtime)</option>
-            <option value="per_execution">per_execution (hosted paid)</option>
-            <option value="subscription">subscription (hosted)</option>
+            <option value="public">public — Free &amp; open WWAW JSON (cannot be paid)</option>
+            <option value="discoverable">discoverable — Marketplace (Free or Paid)</option>
+            <option value="private">private — Hosted for you &amp; invited users (cannot be paid)</option>
           </select>
         </Field>
         <div className="sm:col-span-2">
@@ -536,17 +533,208 @@ export function StudioView({
             />
           </div>
         </Field>
-        {pricingMode !== "free_local" && (
-          <Field label="Price (microcredits)">
-            <input
-              type="number"
-              min={0}
-              value={priceMicrocredits}
-              onChange={(e) => setPriceMicrocredits(Math.max(0, Number(e.target.value)))}
-              className="field-input font-mono tabular-nums"
-            />
-          </Field>
-        )}
+
+        {/* Clear Pricing Mode Section tailored to chosen Visibility */}
+        <div className="space-y-3 border-t border-white/[0.06] pt-4 sm:col-span-2 lg:col-span-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[12px] font-medium text-[#b4bac4]">
+              Pricing &amp; Execution Mode
+            </div>
+            <span className="font-mono text-[11px] text-[#8b93a1]">
+              1 MESH = 1,000,000 microcredits
+            </span>
+          </div>
+
+          {visibility === "private" ? (
+            <div
+              className="rounded-xl bg-[#1a1e25] p-4"
+              style={{ boxShadow: "0 0 0 1.5px rgba(141,179,209,0.45)" }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[13.5px] font-semibold text-[#f1f3f5]">
+                  Private Hosted (Compute Only)
+                </span>
+                <span className="rounded bg-[#8db3d1]/15 px-2 py-0.5 font-mono text-[10.5px] text-[#a9c8e0]">
+                  Hosted · Private ACL
+                </span>
+              </div>
+              <p className="mt-1.5 text-[12px] leading-relaxed text-[#8b93a1]">
+                Hosted exclusively for you and invited ACL users — not listed in Marketplace and returns 404 to everyone else. There is no creator fee or public download; you pay only AgentMesh compute/routing costs.
+              </p>
+              <ul className="mt-2.5 space-y-1 text-[11.5px] text-[#b4bac4]">
+                <li>• Platform models (`primary` / `premium`): live token + infra cost with margin</li>
+                <li>• Hosted BYOK (your key): small server routing fee only (~0.0002 MESH min)</li>
+                <li>• Can still connect to `public` WWAW peers or paid `discoverable` agents (via API key / wallet)</li>
+              </ul>
+            </div>
+          ) : visibility === "public" ? (
+            <div
+              className="rounded-xl bg-[#1a1e25] p-4"
+              style={{ boxShadow: "0 0 0 1.5px rgba(92,214,141,0.5)" }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[13.5px] font-semibold text-[#f1f3f5]">
+                  Free &amp; Open (Browser Local)
+                </span>
+                <span className="rounded bg-[#5cd68d]/15 px-2 py-0.5 font-mono text-[10.5px] text-[#8be0ad]">
+                  Open WWAW JSON
+                </span>
+              </div>
+              <p className="mt-1.5 text-[12px] leading-relaxed text-[#8b93a1]">
+                We host the public WWAW manifest and network JSON only — no LLM is provided by AgentMesh. Anyone can run it directly in their browser with their own API key (0 MESH) or self-host it.
+              </p>
+              <p className="mt-2 text-[11.5px] text-[#e6be7d]">
+                Want to charge users or keep prompts private? Switch Visibility to <strong>discoverable</strong>.
+              </p>
+            </div>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-3">
+              {(
+                [
+                  {
+                    id: "free_local" as const,
+                    title: "Free & Open",
+                    badge: "Marketplace · Free",
+                    summary:
+                      "Listed in Marketplace for 0 MESH developer fee. Callers run with their own API key (Browser or Hosted BYOK) or pay compute only on platform models.",
+                    details: [
+                      "Zero creator fee charged to callers",
+                      "Great for demos, open source & adoption",
+                      "Can link to other public or paid peers",
+                    ],
+                  },
+                  {
+                    id: "per_execution" as const,
+                    title: "Pay Per Run",
+                    badge: "Hosted · IP Protected",
+                    summary:
+                      "Runs on AgentMesh servers so raw prompts stay private (403 to direct downloads). You earn on every non-owner call.",
+                    details: [
+                      "Creator paid EVEN on Hosted BYOK",
+                      "80% net to you · 20% platform commission",
+                      "Consumers also pay live compute/routing",
+                    ],
+                  },
+                  {
+                    id: "subscription" as const,
+                    title: "Monthly Subscription",
+                    badge: "Hosted · Recurring",
+                    summary:
+                      "Requires an active subscription (402 otherwise) unless you add a pay-per-run fallback plan under My Agents.",
+                    details: [
+                      "Raw prompts stay protected (403)",
+                      "Subscribers pay upfront (80% net to you)",
+                      "Each run deducts compute/routing only",
+                    ],
+                  },
+                ] as const
+              ).map((opt) => {
+                const selected = pricingMode === opt.id;
+                const priceLocked = Boolean(initialNetwork?.latestPublishedVersion);
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={priceLocked}
+                    onClick={() => {
+                      if (!priceLocked) setPricingMode(opt.id);
+                    }}
+                    aria-pressed={selected}
+                    className={`flex flex-col items-start rounded-xl p-4 text-left transition-colors ${
+                      priceLocked ? "cursor-not-allowed opacity-70 " : ""
+                    }${
+                      selected
+                        ? "bg-[#1a1e25] text-[#f1f3f5]"
+                        : "bg-[#0e1013] text-[#b4bac4] hover:bg-[#14171c]"
+                    }`}
+                    style={{
+                      boxShadow: selected
+                        ? "0 0 0 1.5px rgba(92,214,141,0.55)"
+                        : "0 0 0 1px rgba(255,255,255,0.08)",
+                    }}
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span className="text-[13.5px] font-semibold text-[#f1f3f5]">{opt.title}</span>
+                      <span
+                        className={`rounded px-2 py-0.5 font-mono text-[10.5px] ${
+                          selected
+                            ? "bg-[#5cd68d]/15 text-[#8be0ad]"
+                            : "bg-white/[0.06] text-[#8b93a1]"
+                        }`}
+                      >
+                        {opt.badge}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-[12px] leading-relaxed text-[#8b93a1]">
+                      {opt.summary}
+                    </p>
+                    <ul className="mt-2.5 space-y-1 text-[11.5px] text-[#b4bac4]">
+                      {opt.details.map((line) => (
+                        <li key={line}>• {line}</li>
+                      ))}
+                    </ul>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {visibility === "discoverable" && pricingMode !== "free_local" && (
+            <div className="grid gap-3 rounded-xl bg-[#0e1013] p-4 sm:grid-cols-2 lg:items-center" style={{ boxShadow: "0 0 0 1px rgba(255,255,255,0.06)" }}>
+              {initialNetwork?.latestPublishedVersion && (
+                <div className="rounded-lg bg-[#d8a75c]/12 px-3 py-2 text-[12px] text-[#e6be7d] sm:col-span-2">
+                  Pricing is locked on published <strong>v{initialNetwork.latestPublishedVersion}</strong>. To change price or pricing mode, publish a new semver version from <strong>My Agents → Publish</strong>.
+                </div>
+              )}
+              <Field
+                label={
+                  pricingMode === "subscription"
+                    ? `Base fallback price (microcredits · ${formatCredits(priceMicrocredits)} MESH)`
+                    : `Price per run (microcredits · ${formatCredits(priceMicrocredits)} MESH)`
+                }
+              >
+                <div className="space-y-1">
+                  <input
+                    type="number"
+                    min={0}
+                    disabled={Boolean(initialNetwork?.latestPublishedVersion)}
+                    value={priceMicrocredits}
+                    onChange={(e) => setPriceMicrocredits(Math.max(0, Number(e.target.value)))}
+                    className="field-input font-mono tabular-nums disabled:opacity-50"
+                  />
+                  <p className="text-[11px] text-[#8b93a1]">
+                    Tip: 10,000 = 0.01 MESH · 1,000,000 = 1 MESH. Fine-tune usage rates under My Agents → Pricing Plans.
+                  </p>
+                </div>
+              </Field>
+              <div className="space-y-1 rounded-lg bg-[#121418] p-3 text-[12px] text-[#b4bac4]">
+                {(() => {
+                  const gross = Math.max(0, Math.trunc(priceMicrocredits));
+                  const rawComm = gross > 0 ? Math.ceil((gross * 2000) / 10_000) : 0;
+                  const comm = gross >= 2 ? Math.min(gross - 1, rawComm) : Math.min(gross, rawComm);
+                  const net = gross - comm;
+                  return (
+                    <>
+                      <div className="flex justify-between font-mono text-[11.5px]">
+                        <span className="text-[#8b93a1]">Your net (80%):</span>
+                        <span className="text-[#5cd68d]">{formatCredits(net)} MESH</span>
+                      </div>
+                      <div className="flex justify-between font-mono text-[11.5px]">
+                        <span className="text-[#8b93a1]">Platform commission (20%):</span>
+                        <span>{formatCredits(comm)} MESH</span>
+                      </div>
+                      <div className="border-t border-white/[0.06] pt-1 text-[11px] text-[#8b93a1]">
+                        {pricingMode === "subscription"
+                          ? "Non-subscribers get 402 SUBSCRIPTION_REQUIRED unless you add a per-run plan."
+                          : "On Hosted BYOK, consumers still pay your full fee + ~0.0002 MESH routing."}
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Mode Tabs */}

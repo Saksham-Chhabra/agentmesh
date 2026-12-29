@@ -279,6 +279,28 @@ export interface ApiKeyMetadata {
   createdAt: string;
 }
 
+export interface VersionMetadataSnapshot {
+  pricingMode: PricingMode;
+  priceMicrocredits: number;
+  visibility: Visibility;
+  frontAgent: string;
+  agentCount: number;
+  modelTier: string;
+  maxSteps: number;
+  maxDelegationDepth: number;
+  maxExecutionSeconds: number;
+  maxTokens: number;
+  activePlans: Array<{
+    name: string;
+    billingMode: string;
+    basePriceMicrocredits: number;
+    per1kInputMicrocredits: number;
+    per1kOutputMicrocredits: number;
+    toolCallMicrocredits: number;
+    monthlyAllowanceInvocations: number | null;
+  }>;
+}
+
 export interface MarketplaceListingItem {
   networkId: string;
   slug: string;
@@ -301,6 +323,32 @@ export interface MarketplaceListingItem {
   reviewCount: number;
   executionCount: number;
   updatedAt: string;
+}
+
+export interface PlaygroundMessageRecord {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  modelId: string | null;
+  chargedMicrocredits: number | null;
+  coveredBySubscription: boolean;
+  createdAt: string;
+}
+
+export interface PlaygroundThreadSummary {
+  id: string;
+  title: string;
+  mode: "browser" | "hosted";
+  networkSlug: string;
+  manifestUrl: string;
+  modelId: string;
+  messageCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PlaygroundThreadDetail extends PlaygroundThreadSummary {
+  messages: PlaygroundMessageRecord[];
 }
 
 export class ApiError extends Error {
@@ -337,8 +385,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  health: () => request<HealthPayload>("/health"),
-  manifest: () => request<Record<string, unknown>>("/.well-known/agent-manifest.json"),
+  health: () => request<HealthPayload>("/health", { credentials: "omit" }),
+  manifest: () => request<Record<string, unknown>>("/.well-known/agent-manifest.json", { credentials: "omit" }),
   models: () => request<{ providers: ModelProviderDescriptor[] }>("/api/v1/system/models"),
   systemConfig: () => request<SystemConfigPayload>("/api/v1/system/config"),
   verifyEmail: (token: string) =>
@@ -463,7 +511,15 @@ export const api = {
     request<{ integrations: StoredMcpIntegration[] }>("/api/v1/mcp-integrations"),
 
   // Phase 3 Publishing
-  publishNetwork: (id: string, payload: { version: string; documentationMd?: string }) =>
+  publishNetwork: (
+    id: string,
+    payload: {
+      version: string;
+      documentationMd?: string;
+      pricingMode?: PricingMode;
+      priceMicrocredits?: number;
+    },
+  ) =>
     request<{
       version: {
         id: string;
@@ -488,6 +544,7 @@ export const api = {
         version: string;
         checksumSha256: string;
         publishedAt: string | null;
+        snapshot: VersionMetadataSnapshot | null;
         artifacts: Array<{
           artifactType: string;
           publicUrl: string | null;
@@ -536,6 +593,7 @@ export const api = {
         comment: string;
         updatedAt: string;
       }>;
+      inputSchema?: Record<string, unknown> | null;
       urls: { manifest: string; networkJson: string | null; bundle: string };
     }>(`/api/v1/marketplace/${encodeURIComponent(slug)}`),
   postReview: (slug: string, payload: { rating: number; comment: string }) =>
@@ -761,6 +819,7 @@ export const api = {
       version: string;
       checksumSha256: string;
       publishedAt: string | null;
+      snapshot: VersionMetadataSnapshot | null;
       hoconSource: string;
       resolvedJson: Record<string, unknown>;
       linksJson: Record<string, unknown> | null;
@@ -815,7 +874,7 @@ export const api = {
       isActive?: boolean;
     },
   ) =>
-    request<{ plan: { id: string } }>(
+    request<{ plan: { id: string }; bumpedVersion?: string | null }>(
       `/api/v1/networks/${encodeURIComponent(networkId)}/pricing-plans/${encodeURIComponent(planId)}`,
       { method: "PATCH", body: JSON.stringify(payload) },
     ),
@@ -836,7 +895,43 @@ export const api = {
       monthlyAllowanceInvocations?: number | null;
     },
   ) =>
-    request<{ plan: { id: string } }>(`/api/v1/networks/${encodeURIComponent(networkId)}/pricing-plans`, {
+    request<{ plan: { id: string }; bumpedVersion?: string | null }>(`/api/v1/networks/${encodeURIComponent(networkId)}/pricing-plans`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  // Account-backed Playground chat history & hosted proxy
+  playgroundThreads: () => request<{ threads: PlaygroundThreadSummary[] }>("/api/v1/playground/threads"),
+  playgroundThread: (id: string) =>
+    request<{ thread: PlaygroundThreadDetail }>(`/api/v1/playground/threads/${encodeURIComponent(id)}`),
+  playgroundSaveTurn: (payload: {
+    threadId?: string;
+    mode: "browser" | "hosted";
+    networkSlug: string;
+    manifestUrl?: string;
+    modelId?: string;
+    userPrompt: string;
+    assistantOutput: string;
+    chargedMicrocredits?: number | null;
+    coveredBySubscription?: boolean;
+  }) =>
+    request<{ thread: PlaygroundThreadDetail }>("/api/v1/playground/turns", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  playgroundDeleteThread: (id: string) =>
+    request<{ ok: boolean }>(`/api/v1/playground/threads/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  playgroundClearThreads: () =>
+    request<{ ok: boolean; deletedCount: number }>("/api/v1/playground/threads", { method: "DELETE" }),
+  playgroundExecuteHosted: (payload: {
+    networkSlug: string;
+    version?: string;
+    input: string;
+    modelTier: "primary" | "premium" | "byok";
+    apiKeyOverride?: string;
+    byok?: { baseUrl: string; modelId: string; apiKey?: string };
+  }) =>
+    request<Record<string, unknown>>("/api/v1/playground/execute", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -877,5 +972,9 @@ export const api = {
 };
 
 export function formatCredits(microcredits: number): string {
-  return (microcredits / 1_000_000).toFixed(4);
+  if (microcredits === 0) return "0.0000";
+  const value = microcredits / 1_000_000;
+  // Preserve full 6-decimal precision whenever sub-0.0001 MESH digits exist
+  // so small charges (e.g. 1 microcredit) never silently display as 0.0000 or -0.0000.
+  return Math.abs(microcredits) % 100 === 0 ? value.toFixed(4) : value.toFixed(6);
 }

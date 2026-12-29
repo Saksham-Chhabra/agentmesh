@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Code2, List, Plus, Trash2 } from "lucide-react";
 
 type JsonFieldType = "string" | "number" | "integer" | "boolean" | "array" | "object";
@@ -74,8 +74,15 @@ export function SchemaBuilder({
   const [rows, setRows] = useState<FieldRow[]>(() => schemaToRows(value));
   const [rawText, setRawText] = useState(() => JSON.stringify(value ?? { type: "object", properties: {} }, null, 2));
   const [rawError, setRawError] = useState<string | null>(null);
+  // Track the last schema we emitted locally so typing inside a row never rebuilds row IDs / steals focus.
+  const lastCommittedRef = useRef<string | null>(null);
 
   useEffect(() => {
+    const incomingJson = JSON.stringify(value ?? null);
+    if (incomingJson === lastCommittedRef.current) {
+      return;
+    }
+    lastCommittedRef.current = incomingJson;
     setRows(schemaToRows(value));
     setRawText(
       value ? JSON.stringify(value, null, 2) : nullable ? "null" : JSON.stringify({ type: "object", properties: {} }, null, 2),
@@ -86,11 +93,10 @@ export function SchemaBuilder({
   function commitRows(nextRows: FieldRow[]) {
     setRows(nextRows);
     const schema = rowsToSchema(nextRows);
-    if (nullable && Object.keys(schema.properties as Record<string, unknown>).length === 0) {
-      onChange(null);
-    } else {
-      onChange(schema);
-    }
+    const emitted =
+      nullable && Object.keys(schema.properties as Record<string, unknown>).length === 0 ? null : schema;
+    lastCommittedRef.current = JSON.stringify(emitted);
+    onChange(emitted);
   }
 
   function addField() {

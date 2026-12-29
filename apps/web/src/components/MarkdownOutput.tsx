@@ -1,13 +1,14 @@
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Check, Copy } from "lucide-react";
 
 /**
  * Lightweight, XSS-safe Markdown renderer for LLM output.
  * Zero `dangerouslySetInnerHTML` — parses headings, lists, blockquotes,
  * fenced code blocks (with Copy button), tables, inline code, bold, italic, and safe links.
+ * Memoized so completed chat messages never re-parse while typing or streaming.
  */
-export function MarkdownOutput({ content }: { content: string }) {
-  const blocks = parseBlocks(content);
+export const MarkdownOutput = memo(function MarkdownOutput({ content }: { content: string }) {
+  const blocks = useMemo(() => parseBlocks(content), [content]);
   return (
     <div className="space-y-3 text-[14px] leading-relaxed text-[#f1f3f5]">
       {blocks.map((block, idx) => {
@@ -96,7 +97,7 @@ export function MarkdownOutput({ content }: { content: string }) {
       })}
     </div>
   );
-}
+});
 
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const [copied, setCopied] = useState(false);

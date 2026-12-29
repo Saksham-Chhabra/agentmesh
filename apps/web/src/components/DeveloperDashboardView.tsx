@@ -4,7 +4,7 @@ import { api, ApiError, formatCredits } from "../api";
 
 type AnalyticsData = Awaited<ReturnType<typeof api.developerAnalytics>>;
 
-export function DeveloperDashboardView() {
+export function DeveloperDashboardView({ onOpenBilling }: { onOpenBilling?: () => void }) {
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -100,12 +100,26 @@ export function DeveloperDashboardView() {
             </section>
 
             <section className="space-y-3">
-              <h2 className="text-[15px] font-semibold text-[#f1f3f5]">Revenue Split</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-[15px] font-semibold text-[#f1f3f5]">Revenue Split</h2>
+                {onOpenBilling && (
+                  <button
+                    type="button"
+                    onClick={onOpenBilling}
+                    className="text-[12px] font-medium text-[#8db3d1] hover:underline"
+                  >
+                    Request payout →
+                  </button>
+                )}
+              </div>
               <div className="panel grid grid-cols-3 divide-x divide-white/[0.06] overflow-hidden rounded-xl">
                 <Stat label="Gross" value={formatCredits(data.earnings.grossMicrocredits)} sub="MESH" />
                 <Stat label="Fee" value={formatCredits(data.earnings.platformFeeMicrocredits)} sub="Platform" />
                 <Stat label="Net" value={formatCredits(data.earnings.netMicrocredits)} sub="Creator" />
               </div>
+              <p className="text-[11.5px] text-[#8b93a1]">
+                Platform keeps compute cost + commission (default 15–20%, rounded up per charge) so hosted runs never lose money. Manage cash-outs in Usage &amp; Billing.
+              </p>
             </section>
           </div>
 

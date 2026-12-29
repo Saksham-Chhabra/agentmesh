@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import {
   Boxes,
   CheckCircle2,
@@ -40,12 +41,15 @@ export function MyAgentsView({
   const [publishTarget, setPublishTarget] = useState<StoredNetwork | null>(null);
   const [versionInput, setVersionInput] = useState("1.0.0");
   const [docsInput, setDocsInput] = useState("");
+  const [publishPricingMode, setPublishPricingMode] = useState<StoredNetwork["pricingMode"]>("free_local");
+  const [publishPriceMicro, setPublishPriceMicro] = useState(0);
   const [publishing, setPublishing] = useState(false);
 
   // Version History / Diff Drawer
   const [versionsTarget, setVersionsTarget] = useState<StoredNetwork | null>(null);
   const [versions, setVersions] = useState<Awaited<ReturnType<typeof api.listVersions>>["versions"]>([]);
   const [selectedVer, setSelectedVer] = useState<Awaited<ReturnType<typeof api.versionDetail>> | null>(null);
+  const [versionTab, setVersionTab] = useState<"hocon" | "json" | "links">("hocon");
 
   // ACL Manager
   const [aclTarget, setAclTarget] = useState<StoredNetwork | null>(null);
@@ -110,16 +114,34 @@ export function MyAgentsView({
 
   async function openPricing(net: StoredNetwork) {
     setPricingTarget(net);
-    setEditingPlanId(null);
-    setPlanName("Standard");
-    setPlanMode(net.pricingMode === "subscription" ? "monthly_subscription" : net.pricingMode === "free_local" ? "free" : "per_invocation");
-    setPlanBaseMicro(net.priceMicrocredits || (net.pricingMode === "free_local" ? 0 : 100_000));
-    setPlanInMicro(0);
-    setPlanOutMicro(0);
-    setPlanToolMicro(0);
-    setPlanAllowance("");
     const res = await api.listPricingPlans(net.id, true);
     setPlans(res.plans);
+    const active = res.plans.find((p) => p.isActive) ?? res.plans[0] ?? null;
+    if (active) {
+      setEditingPlanId(active.id);
+      setPlanName(active.name);
+      setPlanMode(active.billingMode as typeof planMode);
+      setPlanBaseMicro(active.basePriceMicrocredits);
+      setPlanInMicro(active.per1kInputMicrocredits);
+      setPlanOutMicro(active.per1kOutputMicrocredits);
+      setPlanToolMicro(active.toolCallMicrocredits);
+      setPlanAllowance(active.monthlyAllowanceInvocations ? String(active.monthlyAllowanceInvocations) : "");
+    } else {
+      setEditingPlanId(null);
+      setPlanName("Standard");
+      setPlanMode(
+        net.pricingMode === "subscription"
+          ? "monthly_subscription"
+          : net.pricingMode === "free_local"
+            ? "free"
+            : "per_invocation",
+      );
+      setPlanBaseMicro(net.priceMicrocredits || (net.pricingMode === "free_local" ? 0 : 100_000));
+      setPlanInMicro(0);
+      setPlanOutMicro(0);
+      setPlanToolMicro(0);
+      setPlanAllowance("");
+    }
   }
 
   async function createPlan(e: FormEvent) {
@@ -139,16 +161,19 @@ export function MyAgentsView({
           : null,
     };
     try {
-      if (editingPlanId) {
-        await api.updatePricingPlan(pricingTarget.id, editingPlanId, payload);
-        onToast?.("ok", `Pricing plan "${payload.name}" updated.`);
-      } else {
-        await api.createPricingPlan(pricingTarget.id, payload);
-        onToast?.("ok", `Pricing plan "${payload.name}" added.`);
-      }
+      const res = editingPlanId
+        ? await api.updatePricingPlan(pricingTarget.id, editingPlanId, payload)
+        : await api.createPricingPlan(pricingTarget.id, payload);
+      const bumped = (res as { bumpedVersion?: string | null }).bumpedVersion;
+      onToast?.(
+        "ok",
+        bumped
+          ? `Pricing updated — auto-published v${bumped}.`
+          : `Pricing plan "${payload.name}" saved.`,
+      );
       setPlans((await api.listPricingPlans(pricingTarget.id, true)).plans);
-      setEditingPlanId(null);
-      setPlanName("");
+      await load();
+      setPricingTarget(null);
     } catch (err) {
       onToast?.("error", err instanceof ApiError ? err.message : "Failed to save pricing plan.");
     } finally {
@@ -205,6 +230,13 @@ export function MyAgentsView({
       const res = await api.publishNetwork(publishTarget.id, {
         version: versionInput.trim(),
         documentationMd: docsInput.trim() || undefined,
+        ...(publishTarget.visibility === "discoverable"
+          ? {
+              pricingMode: publishPricingMode,
+              priceMicrocredits:
+                publishPricingMode === "free_local" ? 0 : Math.max(0, Math.trunc(publishPriceMicro)),
+            }
+          : {}),
       });
       onToast?.(
         "ok",
@@ -480,6 +512,8 @@ export function MyAgentsView({
                       onClick={() => {
                         setPublishTarget(net);
                         setVersionInput(net.latestPublishedVersion ? bumpPatch(net.latestPublishedVersion) : "1.0.0");
+                        setPublishPricingMode(net.pricingMode);
+                        setPublishPriceMicro(net.priceMicrocredits);
                       }}
                       className="btn-primary min-h-[32px] px-2.5 text-[12px] disabled:opacity-40"
                     >
@@ -552,6 +586,40 @@ export function MyAgentsView({
                 <span className="text-[12px] text-[#8b93a1]">Immutable semver version</span>
                 <input value={versionInput} onChange={(e) => setVersionInput(e.target.value)} className="field-input font-mono" />
               </label>
+              {publishTarget.visibility === "discoverable" && (
+                <div className="space-y-2 rounded-lg bg-[#0e1013] p-3" style={{ boxShadow: "0 0 0 1px rgba(255,255,255,0.06)" }}>
+                  <div className="text-[11.5px] font-medium text-[#b4bac4]">
+                    Pricing for v{versionInput.trim() || "next"} (locked once published)
+                  </div>
+                  <select
+                    value={publishPricingMode}
+                    onChange={(e) => {
+                      const next = e.target.value as StoredNetwork["pricingMode"];
+                      setPublishPricingMode(next);
+                      if (next === "free_local") setPublishPriceMicro(0);
+                    }}
+                    className="field-input text-[12.5px]"
+                  >
+                    <option value="free_local">Free &amp; Open (0 MESH creator fee)</option>
+                    <option value="per_execution">Pay Per Run (Hosted)</option>
+                    <option value="subscription">Monthly Subscription (Hosted)</option>
+                  </select>
+                  {publishPricingMode !== "free_local" && (
+                    <label className="block space-y-1">
+                      <span className="text-[11.5px] text-[#8b93a1]">
+                        Price (microcredits · {formatCredits(publishPriceMicro)} MESH)
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={publishPriceMicro}
+                        onChange={(e) => setPublishPriceMicro(Math.max(0, Number(e.target.value)))}
+                        className="field-input font-mono tabular-nums"
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
               <label className="block space-y-1">
                 <span className="text-[12px] text-[#8b93a1]">Documentation (optional)</span>
                 <textarea rows={3} value={docsInput} onChange={(e) => setDocsInput(e.target.value)} className="field-input" />
@@ -564,44 +632,162 @@ export function MyAgentsView({
         </div>
       )}
 
-      {/* Version History & Diff Viewer */}
-      {versionsTarget && (
-        <div className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[6px]">
-          <div className="animate-modal-in panel max-h-[85vh] w-full max-w-[760px] overflow-auto rounded-xl bg-[#121418]">
-            <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-4">
-              <h2 className="text-[15px] font-semibold text-[#f1f3f5]">
-                Versions · {versionsTarget.slug}
-              </h2>
-              <button type="button" onClick={() => setVersionsTarget(null)} className="text-[#8b93a1]">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="grid gap-4 p-5 md:grid-cols-12">
-              <div className="space-y-1.5 md:col-span-4">
-                {versions.map((v) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={async () => setSelectedVer(await api.versionDetail(versionsTarget.id, v.version))}
-                    className={`w-full rounded-lg px-3 py-2 text-left font-mono text-[12px] ${
-                      selectedVer?.version === v.version ? "bg-[#1d2128] text-[#f1f3f5]" : "text-[#8b93a1] hover:bg-white/[0.04]"
-                    }`}
-                  >
-                    v{v.version}
-                  </button>
-                ))}
+      {/* Version History & Metadata Viewer */}
+      {versionsTarget &&
+        createPortal(
+          <div className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[6px]">
+            <div className="animate-modal-in panel max-h-[88vh] w-full max-w-[880px] overflow-auto rounded-xl bg-[#121418]">
+              <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-4">
+                <div>
+                  <h2 className="text-[15px] font-semibold text-[#f1f3f5]">
+                    Version History · {versionsTarget.slug}
+                  </h2>
+                  <p className="text-[12px] text-[#8b93a1]">
+                    Immutable snapshots of pricing, visibility, limits, and compiled network graph.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setVersionsTarget(null)}
+                  className="text-[#8b93a1] hover:text-[#f1f3f5]"
+                  aria-label="Close version history"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <div className="md:col-span-8">
-                {selectedVer && (
-                  <pre className="max-h-[420px] overflow-auto rounded-lg bg-[#0b0c0e] p-4 font-mono text-[12px] text-[#b4bac4]">
-                    {selectedVer.hoconSource}
-                  </pre>
-                )}
+              <div className="grid gap-4 p-5 md:grid-cols-12">
+                <div className="space-y-1.5 md:col-span-4">
+                  {versions.map((v) => {
+                    const snap = v.snapshot;
+                    const priceLabel =
+                      !snap || snap.pricingMode === "free_local" || snap.priceMicrocredits === 0
+                        ? "Free"
+                        : `${formatCredits(snap.priceMicrocredits)} MESH`;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={async () => {
+                          setVersionTab("hocon");
+                          setSelectedVer(await api.versionDetail(versionsTarget.id, v.version));
+                        }}
+                        className={`w-full rounded-lg px-3 py-2.5 text-left transition-colors ${
+                          selectedVer?.version === v.version
+                            ? "bg-[#1d2128] text-[#f1f3f5]"
+                            : "text-[#8b93a1] hover:bg-white/[0.04]"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 font-mono text-[12px]">
+                          <span className="font-semibold">v{v.version}</span>
+                          <span className="text-[11px] text-[#5cd68d]">{priceLabel}</span>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[#8b93a1]">
+                          {snap && <span>{snap.visibility}</span>}
+                          {snap && <span>·</span>}
+                          <span>{v.publishedAt ? new Date(v.publishedAt).toLocaleDateString() : "draft"}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="space-y-4 md:col-span-8">
+                  {selectedVer && (
+                    <>
+                      {selectedVer.snapshot && (
+                        <div className="grid gap-2.5 rounded-lg bg-[#0e1013] p-4 sm:grid-cols-2">
+                          <div>
+                            <div className="text-[11px] text-[#8b93a1]">Pricing at publish</div>
+                            <div className="mt-0.5 font-mono text-[12.5px] text-[#f1f3f5]">
+                              {selectedVer.snapshot.pricingMode} ·{" "}
+                              {selectedVer.snapshot.pricingMode === "free_local"
+                                ? "Free (BYOK)"
+                                : `${formatCredits(selectedVer.snapshot.priceMicrocredits)} MESH`}
+                            </div>
+                            <div className="text-[11px] text-[#8b93a1]">
+                              {selectedVer.snapshot.priceMicrocredits.toLocaleString()} microcredits
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[11px] text-[#8b93a1]">Visibility &amp; model</div>
+                            <div className="mt-0.5 font-mono text-[12.5px] text-[#f1f3f5]">
+                              {selectedVer.snapshot.visibility} · {selectedVer.snapshot.modelTier}
+                            </div>
+                            <div className="text-[11px] text-[#8b93a1]">
+                              front: {selectedVer.snapshot.frontAgent} ({selectedVer.snapshot.agentCount} agent
+                              {selectedVer.snapshot.agentCount === 1 ? "" : "s"})
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[11px] text-[#8b93a1]">Execution limits</div>
+                            <div className="mt-0.5 font-mono text-[12px] text-[#b4bac4]">
+                              {selectedVer.snapshot.maxSteps} steps · depth {selectedVer.snapshot.maxDelegationDepth} ·{" "}
+                              {selectedVer.snapshot.maxExecutionSeconds}s · {selectedVer.snapshot.maxTokens} tok
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[11px] text-[#8b93a1]">Published &amp; integrity</div>
+                            <div className="mt-0.5 text-[12px] text-[#b4bac4]">
+                              {selectedVer.publishedAt
+                                ? new Date(selectedVer.publishedAt).toLocaleString()
+                                : "—"}
+                            </div>
+                            <div className="font-mono text-[11px] text-[#8b93a1]">
+                              sha256: {selectedVer.checksumSha256.slice(0, 14)}…
+                            </div>
+                          </div>
+                          {selectedVer.snapshot.activePlans.length > 0 && (
+                            <div className="border-t border-white/[0.06] pt-2.5 sm:col-span-2">
+                              <div className="mb-1 text-[11px] text-[#8b93a1]">Active pricing plans</div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {selectedVer.snapshot.activePlans.map((p, idx) => (
+                                  <span
+                                    key={`${p.name}-${idx}`}
+                                    className="rounded bg-[#171a20] px-2 py-0.5 font-mono text-[11px] text-[#b4bac4]"
+                                  >
+                                    {p.name} · {p.billingMode} · {formatCredits(p.basePriceMicrocredits)} MESH
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="space-y-2">
+                        <div className="flex gap-1.5">
+                          {(["hocon", "json", "links"] as const).map((t) => (
+                            <button
+                              key={t}
+                              type="button"
+                              onClick={() => setVersionTab(t)}
+                              className={`rounded-md px-2.5 py-1 font-mono text-[11.5px] ${
+                                versionTab === t
+                                  ? "bg-[#1d2128] text-[#f1f3f5]"
+                                  : "text-[#8b93a1] hover:bg-white/[0.04]"
+                              }`}
+                            >
+                              {t === "hocon" ? "HOCON" : t === "json" ? "Resolved JSON" : "Links JSON"}
+                            </button>
+                          ))}
+                        </div>
+                        <pre className="max-h-[320px] overflow-auto rounded-lg bg-[#0b0c0e] p-4 font-mono text-[12px] text-[#b4bac4]">
+                          {versionTab === "hocon"
+                            ? selectedVer.hoconSource
+                            : versionTab === "json"
+                              ? JSON.stringify(selectedVer.resolvedJson, null, 2)
+                              : selectedVer.linksJson
+                                ? JSON.stringify(selectedVer.linksJson, null, 2)
+                                : "No peer links in this version."}
+                        </pre>
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
 
       {/* Pricing Plan Builder Modal */}
       {pricingTarget && (
@@ -609,8 +795,10 @@ export function MyAgentsView({
           <div className="animate-modal-in panel max-h-[88vh] w-full max-w-[600px] overflow-auto rounded-xl bg-[#121418]">
             <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-4">
               <div>
-                <h2 className="text-[15px] font-semibold text-[#f1f3f5]">Pricing Plans · {pricingTarget.slug}</h2>
-                <p className="text-[12px] text-[#8b93a1]">1 MESH = 1,000,000 microcredits (integer ledger precision).</p>
+                <h2 className="text-[15px] font-semibold text-[#f1f3f5]">Pricing Plan · {pricingTarget.slug}</h2>
+                <p className="text-[12px] text-[#8b93a1]">
+                  Each agent has one active plan (1 MESH = 1,000,000 microcredits). Updating the price on a published agent automatically bumps its version.
+                </p>
               </div>
               <button type="button" onClick={() => setPricingTarget(null)} className="text-[#8b93a1]" aria-label="Close pricing dialog">
                 <X className="h-4 w-4" />
@@ -729,7 +917,11 @@ export function MyAgentsView({
                     </button>
                   )}
                   <button type="submit" disabled={savingPlan || !planName.trim()} className="btn-primary disabled:opacity-50">
-                    {savingPlan ? "Saving…" : editingPlanId ? "Save plan changes" : "Add pricing plan"}
+                    {savingPlan
+                      ? "Saving…"
+                      : pricingTarget.latestPublishedVersion
+                        ? "Update price & bump version"
+                        : "Save pricing plan"}
                   </button>
                 </div>
               </form>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, Copy, ExternalLink, Play, Search, Star, User, X } from "lucide-react";
 import { api, formatCredits, type MarketplaceListingItem, type PublicUser } from "../api";
 import { ContextMenu, type ContextMenuState } from "./ContextMenu";
@@ -261,7 +262,9 @@ export function MarketplaceSection({
                     <span>
                       {item.pricingMode === "free_local"
                         ? "Free (BYOK)"
-                        : `${formatCredits(item.priceMicrocredits)} MESH`}
+                        : item.pricingMode === "subscription"
+                          ? `Monthly plan · ${formatCredits(item.priceMicrocredits)} MESH`
+                          : `${formatCredits(item.priceMicrocredits)} MESH / run`}
                     </span>
                     {item.avgRating !== null && (
                       <span className="inline-flex items-center gap-1 text-[#d8a75c]">
@@ -295,15 +298,16 @@ export function MarketplaceSection({
         )}
       </div>
 
-      {/* Listing Detail Modal */}
-      {detailSlug && (
-        <div
-          className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[6px]"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setDetailSlug(null);
-          }}
-        >
-          <div className="animate-modal-in panel max-h-[85vh] w-full max-w-[640px] overflow-auto rounded-xl bg-[#121418]">
+      {/* Listing Detail Modal — portaled to document.body so parent transforms/spacing never offset it */}
+      {detailSlug &&
+        createPortal(
+          <div
+            className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[6px]"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setDetailSlug(null);
+            }}
+          >
+            <div className="animate-modal-in panel max-h-[85vh] w-full max-w-[640px] overflow-auto rounded-xl bg-[#121418]">
             <div className="flex items-center justify-between border-b border-white/[0.06] px-6 py-4">
               <div>
                 <h3 className="text-[16px] font-semibold text-[#f1f3f5]">
@@ -357,14 +361,19 @@ export function MarketplaceSection({
                   </button>
                 </div>
 
-                {detail.pricingPlans.length > 0 && (
+                {(detail.pricingPlans.length > 0 || detail.listing.pricingMode === "subscription") && (
                   <div className="border-t border-white/[0.06] pt-4 space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-[12px] font-medium text-[#b4bac4]">Pricing Plans</span>
                       {subNotice && <span className="text-[12px] text-[#8be0ad]">{subNotice}</span>}
                     </div>
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {detail.pricingPlans.map((p) => (
+                    {detail.pricingPlans.length === 0 ? (
+                      <p className="rounded-lg bg-[#0e1013] px-3.5 py-2.5 text-[12px] text-[#8b93a1]">
+                        No monthly subscription plan published yet. The creator can add one under My Agents → Pricing Plans.
+                      </p>
+                    ) : (
+                    <div className="grid gap-2">
+                      {detail.pricingPlans.slice(0, 1).map((p) => (
                         <div
                           key={p.id}
                           className="flex flex-col justify-between gap-2.5 rounded-lg bg-[#0e1013] px-3.5 py-3 text-[12px]"
@@ -389,26 +398,33 @@ export function MarketplaceSection({
                               </div>
                             )}
                           </div>
-                          {user && (p.billingMode === "monthly_subscription" || p.billingMode === "free") && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                setSubNotice(null);
-                                try {
-                                  await api.subscribeNetwork(detail.listing.slug, p.id);
-                                  setSubNotice(`Subscribed to ${p.name}! Manage under Usage & Billing.`);
-                                } catch (err) {
-                                  setSubNotice(err instanceof Error ? err.message : "Subscription failed.");
-                                }
-                              }}
-                              className="btn-secondary min-h-[30px] w-full text-[12px]"
-                            >
-                              Subscribe
-                            </button>
+                          {(p.billingMode === "monthly_subscription" || p.billingMode === "free") && (
+                            user ? (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  setSubNotice(null);
+                                  try {
+                                    await api.subscribeNetwork(detail.listing.slug, p.id);
+                                    setSubNotice(`Subscribed to ${p.name}! Manage under Usage & Billing.`);
+                                  } catch (err) {
+                                    setSubNotice(err instanceof Error ? err.message : "Subscription failed.");
+                                  }
+                                }}
+                                className="btn-secondary min-h-[30px] w-full text-[12px]"
+                              >
+                                Subscribe
+                              </button>
+                            ) : (
+                              <span className="text-[11.5px] text-[#8db3d1]">
+                                Sign in to subscribe to this plan.
+                              </span>
+                            )
                           )}
                         </div>
                       ))}
                     </div>
+                    )}
                   </div>
                 )}
 
@@ -487,9 +503,10 @@ curl -X POST http://127.0.0.1:4100/v1/execute \\
                 </div>
               </div>
             )}
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body,
+        )}
       <ContextMenu menu={contextMenu} onClose={() => setContextMenu(null)} />
     </section>
   );

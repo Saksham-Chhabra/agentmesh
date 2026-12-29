@@ -139,7 +139,7 @@ export function LandingPage({
       window.clearTimeout(startDelay);
       if (intervalId !== undefined) window.clearInterval(intervalId);
     };
-  }, [manifestUrl]);
+  }, [manifestUrl, stopMotion]);
 
   function handleHeroPointerMove(e: React.PointerEvent<HTMLElement>) {
     const el = heroRef.current;

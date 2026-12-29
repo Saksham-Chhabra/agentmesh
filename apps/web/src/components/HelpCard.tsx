@@ -79,12 +79,18 @@ export function HelpCard({
       },
     });
 
+    let rafId: number | null = null;
     const onScrollOrResize = () => {
-      if (handle.open || card.hasAttribute("data-open")) place();
+      if (!(handle.open || card.hasAttribute("data-open")) || rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        if (handle.open || card.hasAttribute("data-open")) place();
+      });
     };
-    window.addEventListener("scroll", onScrollOrResize, true);
-    window.addEventListener("resize", onScrollOrResize);
+    window.addEventListener("scroll", onScrollOrResize, { capture: true, passive: true });
+    window.addEventListener("resize", onScrollOrResize, { passive: true });
     return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
       window.removeEventListener("scroll", onScrollOrResize, true);
       window.removeEventListener("resize", onScrollOrResize);
       handle.destroy();

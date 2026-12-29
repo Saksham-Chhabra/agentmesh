@@ -116,7 +116,16 @@ export function BillingView({ user }: { user: PublicUser }) {
         return;
       }
       if (res.url) {
-        window.location.href = res.url;
+        let safeUrl: URL;
+        try {
+          safeUrl = new URL(res.url);
+        } catch {
+          throw new Error("Invalid checkout redirect URL.");
+        }
+        if (safeUrl.protocol !== "https:") {
+          throw new Error("Checkout redirect URL must use HTTPS.");
+        }
+        window.location.href = safeUrl.toString();
         return;
       }
       setCheckoutNotice(`Checkout session ${res.sessionId} created.`);

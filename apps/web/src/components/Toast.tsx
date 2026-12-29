@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
 
 export interface ToastItem {
@@ -31,11 +31,18 @@ export function ToastStack({
 function ToastRow({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: string) => void }) {
   const [exiting, setExiting] = useState(false);
   const [paused, setPaused] = useState(false);
+  const exitTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
+    };
+  }, []);
 
   const triggerExit = useCallback(() => {
     if (exiting) return;
     setExiting(true);
-    window.setTimeout(() => onDismiss(toast.id), 155);
+    exitTimerRef.current = window.setTimeout(() => onDismiss(toast.id), 155);
   }, [exiting, onDismiss, toast.id]);
 
   useEffect(() => {

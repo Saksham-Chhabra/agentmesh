@@ -87,9 +87,13 @@ const ALL_NAV_BY_KEY = new Map<NavKey, NavItemDef>(
   [...CONSUMER_NAV, ...DEVELOPER_NAV].map((item) => [item.key, item]),
 );
 
-function parseRoute(pathname: string): { key: NavKey; creatorHandle?: string } {
+function parseRoute(pathname: string): { key: NavKey; creatorHandle?: string; chatThreadId?: string } {
   if (pathname.startsWith("/creators/")) {
     return { key: "creator", creatorHandle: decodeURIComponent(pathname.slice("/creators/".length)) };
+  }
+  if (pathname.startsWith("/playground/")) {
+    const id = decodeURIComponent(pathname.slice("/playground/".length)).replace(/\/+$/, "");
+    return { key: "playground", chatThreadId: id || undefined };
   }
   if (pathname === "/discover") return { key: "discover" };
   if (pathname === "/home" || pathname === "/landing") return { key: "landing" };
@@ -145,11 +149,14 @@ export function App() {
   const [apiError, setApiError] = useState<string | null>(null);
   const [editingNetwork, setEditingNetwork] = useState<StoredNetwork | null>(null);
   const [playgroundSlug, setPlaygroundSlug] = useState<string | null>(null);
+  const [playgroundThreadId, setPlaygroundThreadId] = useState<string | null>(
+    initialRoute.chatThreadId ?? null,
+  );
 
   const isCreatorOrAdmin = user?.role === "developer" || user?.role === "admin";
   const primaryNav = isCreatorOrAdmin ? DEVELOPER_NAV : CONSUMER_NAV;
 
-  const navigate = useCallback((key: NavKey, opts?: { handle?: string }) => {
+  const navigate = useCallback((key: NavKey, opts?: { handle?: string; chatId?: string | null; replace?: boolean }) => {
     setActive(key);
     let path = "/";
     if (key === "landing") path = "/";
@@ -157,12 +164,21 @@ export function App() {
     else if (key === "creator" && opts?.handle) {
       setCreatorHandle(opts.handle);
       path = `/creators/${encodeURIComponent(opts.handle)}`;
+    } else if (key === "playground") {
+      if (opts && "chatId" in opts) {
+        setPlaygroundThreadId(opts.chatId ?? null);
+        path = opts.chatId ? `/playground/${encodeURIComponent(opts.chatId)}` : "/playground";
+      } else {
+        setPlaygroundThreadId(null);
+        path = "/playground";
+      }
     } else if (key === "account") path = "/account";
     else if (key === "admin") path = "/admin";
     else path = ALL_NAV_BY_KEY.get(key)?.path ?? "/discover";
 
     if (window.location.pathname !== path) {
-      window.history.pushState({}, "", path);
+      if (opts?.replace) window.history.replaceState({}, "", path);
+      else window.history.pushState({}, "", path);
     }
   }, []);
 
@@ -185,6 +201,7 @@ export function App() {
       const parsed = parseRoute(window.location.pathname);
       setActive(parsed.key);
       if (parsed.creatorHandle) setCreatorHandle(parsed.creatorHandle);
+      setPlaygroundThreadId(parsed.key === "playground" ? (parsed.chatThreadId ?? null) : null);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -414,7 +431,21 @@ export function App() {
           />
         );
       case "playground":
-        return <PlaygroundView initialSlug={playgroundSlug} userId={user?.id ?? "guest"} />;
+        return (
+          <PlaygroundView
+            initialSlug={playgroundSlug}
+            urlThreadId={playgroundThreadId}
+            onThreadUrlChange={(id, replace) => navigate("playground", { chatId: id, replace })}
+            onWalletChange={() => {
+              void api
+                .billingWallet()
+                .then((res) => setWallet(res.wallet))
+                .catch(() => {});
+            }}
+            user={user}
+            onRequestSignIn={() => setAuthModal("login")}
+          />
+        );
       case "billing":
         return user ? (
           <BillingView user={user} />
@@ -445,7 +476,7 @@ export function App() {
             </div>
           );
         }
-        return <DeveloperDashboardView />;
+        return <DeveloperDashboardView onOpenBilling={() => navigate("billing")} />;
       case "account":
         return user ? (
           <SessionsPanel

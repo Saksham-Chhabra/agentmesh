@@ -395,7 +395,7 @@ body {
 }
 
 .animate-view-in {
-  animation: viewIn 220ms var(--ease-out-sharp) both;
+  animation: viewIn 220ms var(--ease-out-sharp) backwards;
 }
 
 @keyframes spinSlow {
