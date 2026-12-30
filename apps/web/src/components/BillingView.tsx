@@ -57,11 +57,12 @@ export function BillingView({ user }: { user: PublicUser }) {
     }>;
   } | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [verifyingSessionId, setVerifyingSessionId] = useState<string | null>(null);
   const [checkoutNotice, setCheckoutNotice] = useState<string | null>(() => {
     const sp = new URLSearchParams(window.location.search);
     const status = sp.get("checkout");
     if (status === "success") {
-      return "Checkout completed! Credits appear once Stripe delivers the signed webhook event.";
+      return "Verifying your Stripe payment...";
     }
     if (status === "canceled") {
       return "Stripe checkout was canceled. No charges were made.";
@@ -70,32 +71,77 @@ export function BillingView({ user }: { user: PublicUser }) {
   });
 
   async function load() {
-    const [wRes, tRes, oRes, sRes] = await Promise.all([
-      api.billingWallet(),
-      api.billingTransactions(),
-      api.billingOrders().catch(() => ({ orders: [] })),
-      api.billingSubscriptions().catch(() => ({ subscriptions: [] })),
-    ]);
-    setWallet(wRes.wallet);
-    setProviderStatus(wRes.paymentProvider);
-    setTransactions(tRes.items);
-    setOrders(oRes.orders);
-    setSubscriptions(sRes.subscriptions);
-    if (user.role === "developer" || user.role === "admin") {
-      try {
-        const [eRes, pRes] = await Promise.all([
-          api.billingEarnings(),
-          api.billingPayouts().catch(() => ({ payouts: [] })),
-        ]);
-        setEarnings(eRes);
-        setPayouts(pRes.payouts);
-      } catch {
-        // ignore
+    try {
+      const [wRes, tRes, oRes, sRes] = await Promise.all([
+        api.billingWallet(),
+        api.billingTransactions(),
+        api.billingOrders().catch(() => ({ orders: [] })),
+        api.billingSubscriptions().catch(() => ({ subscriptions: [] })),
+      ]);
+      setWallet(wRes.wallet);
+      setProviderStatus(wRes.paymentProvider);
+      setTransactions(tRes.items);
+      setOrders(oRes.orders);
+      setSubscriptions(sRes.subscriptions);
+      if (user.role === "developer" || user.role === "admin") {
+        try {
+          const [eRes, pRes] = await Promise.all([
+            api.billingEarnings(),
+            api.billingPayouts().catch(() => ({ payouts: [] })),
+          ]);
+          setEarnings(eRes);
+          setPayouts(pRes.payouts);
+        } catch {
+          // ignore
+        }
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setCheckoutError("Your session is missing or expired. Please sign in again and retry.");
+      } else {
+        setCheckoutError(err instanceof Error ? err.message : "Failed to load billing details.");
       }
     }
   }
 
+  async function confirmOrderSession(sessionId: string) {
+    setCheckoutError(null);
+    setVerifyingSessionId(sessionId);
+    try {
+      const res = await api.billingConfirmCheckout(sessionId);
+      if (res.status === "completed") {
+        setCheckoutNotice(
+          res.applied
+            ? `Payment verified! +${res.amountCredits ?? ""} MESH credits added to your balance.`
+            : `Order already verified and credited.`,
+        );
+      } else if (res.status === "expired") {
+        setCheckoutNotice("This Stripe checkout session expired without payment.");
+      } else {
+        setCheckoutNotice(
+          `Stripe reports payment status: ${res.paymentStatus ?? "unpaid"}. Credits are added once paid.`,
+        );
+      }
+      await load();
+    } catch (err) {
+      setCheckoutError(err instanceof ApiError ? err.message : "Failed to verify Stripe checkout.");
+    } finally {
+      setVerifyingSessionId(null);
+    }
+  }
+
   useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const status = sp.get("checkout");
+    const sessionId = sp.get("session_id");
+    if (status === "success" && sessionId) {
+      sp.delete("checkout");
+      sp.delete("session_id");
+      const nextQs = sp.toString();
+      window.history.replaceState({}, "", `${window.location.pathname}${nextQs ? `?${nextQs}` : ""}`);
+      void confirmOrderSession(sessionId);
+      return;
+    }
     void load();
   }, [user.id]);
 
@@ -494,7 +540,19 @@ export function BillingView({ user }: { user: PublicUser }) {
                         ${(ord.amountCents / 100).toFixed(2)} {ord.currency.toUpperCase()}
                       </td>
                       <td className="whitespace-nowrap px-5 py-3 font-mono text-[12px] text-[#b4bac4]">
-                        {ord.status}
+                        <div className="flex items-center gap-2">
+                          <span>{ord.status}</span>
+                          {ord.provider === "stripe" && ord.status === "pending" && ord.providerSessionId && (
+                            <button
+                              type="button"
+                              disabled={verifyingSessionId === ord.providerSessionId}
+                              onClick={() => void confirmOrderSession(ord.providerSessionId!)}
+                              className="btn-secondary min-h-[24px] px-2 text-[11px]"
+                            >
+                              {verifyingSessionId === ord.providerSessionId ? "Checking..." : "Verify"}
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}

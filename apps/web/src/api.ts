@@ -677,6 +677,19 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ amountCredits }),
     }),
+  billingConfirmCheckout: (sessionId: string) =>
+    request<{
+      ok: boolean;
+      status: string;
+      paymentStatus?: string | null;
+      applied: boolean;
+      orderId: string;
+      amountCredits?: number;
+      wallet: WalletSummary | null;
+    }>("/api/v1/billing/checkout/confirm", {
+      method: "POST",
+      body: JSON.stringify({ sessionId }),
+    }),
 
   // Phase 9 Analytics
   developerAnalytics: () =>

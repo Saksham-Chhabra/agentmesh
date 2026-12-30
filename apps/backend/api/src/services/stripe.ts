@@ -72,6 +72,63 @@ export async function createStripeCheckoutSession(
   return { id: data.id, url: data.url };
 }
 
+export interface RetrievedStripeCheckoutSession {
+  id: string;
+  status: string | null;
+  paymentStatus: string | null;
+  amountTotal: number | null;
+  currency: string | null;
+  clientReferenceId: string | null;
+  metadata: Record<string, string | undefined>;
+}
+
+/**
+ * Retrieves an existing Stripe Checkout Session directly from Stripe's API
+ * (`GET /v1/checkout/sessions/:id`) using the server's secret key.
+ * Safe to call after browser redirect to verify payment without trusting query params.
+ */
+export async function retrieveStripeCheckoutSession(params: {
+  secretKey: string;
+  sessionId: string;
+  fetchImpl?: typeof fetch;
+}): Promise<RetrievedStripeCheckoutSession> {
+  const fetchFn = params.fetchImpl ?? fetch;
+  const res = await fetchFn(
+    `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(params.sessionId)}`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${params.secretKey}`,
+      },
+    },
+  );
+
+  const data = (await res.json().catch(() => ({}))) as {
+    id?: string;
+    status?: string | null;
+    payment_status?: string | null;
+    amount_total?: number | null;
+    currency?: string | null;
+    client_reference_id?: string | null;
+    metadata?: Record<string, string | undefined>;
+    error?: { message?: string };
+  };
+
+  if (!res.ok || !data.id) {
+    throw new Error(data.error?.message || `Stripe Checkout retrieval error (${res.status}).`);
+  }
+
+  return {
+    id: data.id,
+    status: data.status ?? null,
+    paymentStatus: data.payment_status ?? null,
+    amountTotal: typeof data.amount_total === "number" ? data.amount_total : null,
+    currency: typeof data.currency === "string" ? data.currency : null,
+    clientReferenceId: typeof data.client_reference_id === "string" ? data.client_reference_id : null,
+    metadata: data.metadata ?? {},
+  };
+}
+
 /**
  * Verifies the official Stripe `Stripe-Signature` header (`t=timestamp,v1=hex,...`)
  * against the EXACT raw UTF-8 request payload bytes using HMAC-SHA256 + timingSafeEqual.

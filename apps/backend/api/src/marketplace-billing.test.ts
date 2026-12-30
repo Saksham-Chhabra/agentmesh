@@ -283,3 +283,133 @@ test("Stripe Checkout Session creation creates payment order and settles via web
     await app.close();
   }
 });
+
+test("Stripe Checkout redirect confirmation settles idempotently with webhooks", async () => {
+  const webhookSecret = "whsec_confirm_test";
+  let lastOrderId = "";
+
+  const mockFetch: typeof fetch = async (url, init) => {
+    const u = String(url);
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (method === "POST" && u === "https://api.stripe.com/v1/checkout/sessions") {
+      const sp = new URLSearchParams(String(init?.body ?? ""));
+      lastOrderId = sp.get("client_reference_id") ?? "";
+      return new Response(
+        JSON.stringify({ id: "cs_test_confirm_42", url: "https://checkout.stripe.com/c/pay/cs_test_confirm_42" }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    if (method === "GET" && u === "https://api.stripe.com/v1/checkout/sessions/cs_test_confirm_42") {
+      return new Response(
+        JSON.stringify({
+          id: "cs_test_confirm_42",
+          status: "complete",
+          payment_status: "paid",
+          amount_total: 1000,
+          currency: "usd",
+          client_reference_id: lastOrderId,
+          metadata: { order_id: lastOrderId },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    return new Response("Not found", { status: 404 });
+  };
+
+  const { app } = await buildApp({
+    fetchImpl: mockFetch,
+    config: {
+      nodeEnv: "test",
+      databasePath: ":memory:",
+      env: {
+        PAYMENT_PROVIDER: "stripe",
+        STRIPE_SECRET_KEY: "sk_test_fake_confirm",
+        STRIPE_WEBHOOK_SECRET: webhookSecret,
+        CREDIT_PRICE_USD_CENTS: "100",
+      },
+    },
+  });
+
+  try {
+    const reg = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/register",
+      payload: {
+        email: "confirmbuyer@example.com",
+        password: "StrongPassword123",
+        displayName: "Confirm Buyer",
+        role: "consumer",
+      },
+    });
+    const token: string = reg.json().session.token;
+
+    const other = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/register",
+      payload: {
+        email: "otherbuyer@example.com",
+        password: "StrongPassword123",
+        displayName: "Other Buyer",
+        role: "consumer",
+      },
+    });
+    const otherToken: string = other.json().session.token;
+
+    const co = await app.inject({
+      method: "POST",
+      url: "/api/v1/billing/checkout",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { amountCredits: 10 },
+    });
+    assert.equal(co.statusCode, 201);
+    const orderId: string = co.json().orderId;
+
+    // Another user cannot confirm someone else's session
+    const denied = await app.inject({
+      method: "POST",
+      url: "/api/v1/billing/checkout/confirm",
+      headers: { authorization: `Bearer ${otherToken}` },
+      payload: { sessionId: "cs_test_confirm_42" },
+    });
+    assert.equal(denied.statusCode, 404);
+
+    // Owner confirms paid session -> credited once, order completed
+    const conf = await app.inject({
+      method: "POST",
+      url: "/api/v1/billing/checkout/confirm",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { sessionId: "cs_test_confirm_42" },
+    });
+    assert.equal(conf.statusCode, 200);
+    assert.equal(conf.json().status, "completed");
+    assert.equal(conf.json().applied, true);
+    assert.equal(conf.json().wallet.balanceMicrocredits, 10_000_000);
+
+    // Subsequent webhook delivery for the same order does NOT double-credit!
+    const rawEvent = JSON.stringify({
+      id: "evt_after_confirm_1",
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          id: "cs_test_confirm_42",
+          client_reference_id: orderId,
+          metadata: { order_id: orderId },
+        },
+      },
+    });
+    const wh = await app.inject({
+      method: "POST",
+      url: "/api/v1/webhooks/payments",
+      headers: {
+        "content-type": "application/json",
+        "stripe-signature": signStripeTestPayload(rawEvent, webhookSecret),
+      },
+      payload: rawEvent,
+    });
+    assert.equal(wh.statusCode, 200);
+    assert.equal(wh.json().applied, false);
+    assert.equal(wh.json().wallet.balanceMicrocredits, 10_000_000);
+  } finally {
+    await app.close();
+  }
+});

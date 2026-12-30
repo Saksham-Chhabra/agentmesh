@@ -15,12 +15,19 @@ import { z } from "zod";
 import type { AppConfig } from "../config.js";
 import {
   createStripeCheckoutSession,
+  retrieveStripeCheckoutSession,
   verifyStripeWebhookSignature,
 } from "../services/stripe.js";
 
 const CheckoutRequestSchema = z
   .object({
     amountCredits: z.number().int().min(1).max(10_000),
+  })
+  .strict();
+
+const ConfirmCheckoutRequestSchema = z
+  .object({
+    sessionId: z.string().trim().min(5).max(200),
   })
   .strict();
 
@@ -336,8 +343,9 @@ export function registerBillingRoutes(
     if (!stripeReady || !config.stripeSecretKey) {
       return reply.code(503).send({
         error: "PAYMENT_PROVIDER_UNAVAILABLE",
-        message:
-          "Stripe is not configured on this server (set PAYMENT_PROVIDER=stripe and STRIPE_SECRET_KEY). No payment was simulated and no credits were added.",
+        message: stripeKeyIsPublishable
+          ? "STRIPE_SECRET_KEY currently contains a publishable key (pk_...). Replace it with your secret key (sk_test_... or sk_live_...) in .env and restart. No payment was simulated and no credits were added."
+          : "Stripe is not configured on this server (set PAYMENT_PROVIDER=stripe and STRIPE_SECRET_KEY). No payment was simulated and no credits were added.",
       });
     }
 
@@ -400,6 +408,131 @@ export function registerBillingRoutes(
     }
   });
 
+  // Server-authoritative Checkout Session verification after redirect (or manual retry).
+  // Calls Stripe's API directly with STRIPE_SECRET_KEY — never trusts client query params.
+  // Shares the exact same idempotency key (`stripe_order:<orderId>`) as the webhook handler
+  // so redirect confirmation and webhook delivery can never double-credit.
+  app.post("/api/v1/billing/checkout/confirm", { preHandler: requireAuth }, async (request, reply) => {
+    if (!stripeReady || !config.stripeSecretKey) {
+      return reply.code(503).send({
+        error: "PAYMENT_PROVIDER_UNAVAILABLE",
+        message: "Stripe is not configured on this server.",
+      });
+    }
+
+    const body = ConfirmCheckoutRequestSchema.parse(request.body);
+    const order = orders.findByProviderSessionId(body.sessionId);
+    if (!order || order.userId !== request.authSession!.userId || order.provider !== "stripe") {
+      return reply.code(404).send({
+        error: "NOT_FOUND",
+        message: "Checkout order not found for this account.",
+      });
+    }
+
+    if (order.status === "completed") {
+      return {
+        ok: true,
+        status: "completed",
+        applied: false,
+        orderId: order.id,
+        amountCredits: order.amountCredits,
+        wallet: billing.getWallet(order.userId),
+      };
+    }
+
+    let session;
+    try {
+      session = await retrieveStripeCheckoutSession({
+        secretKey: config.stripeSecretKey,
+        sessionId: body.sessionId,
+        fetchImpl,
+      });
+    } catch (err) {
+      app.log.error(err);
+      return reply.code(502).send({
+        error: "STRIPE_CONFIRM_FAILED",
+        message: err instanceof Error ? err.message : "Failed to verify Stripe Checkout session.",
+      });
+    }
+
+    if (session.status === "expired") {
+      if (order.status === "pending") {
+        orders.markStatus(order.id, "expired");
+      }
+      return {
+        ok: true,
+        status: "expired",
+        paymentStatus: session.paymentStatus,
+        applied: false,
+        orderId: order.id,
+        wallet: billing.getWallet(order.userId),
+      };
+    }
+
+    if (session.paymentStatus !== "paid") {
+      return {
+        ok: true,
+        status: order.status,
+        paymentStatus: session.paymentStatus,
+        applied: false,
+        orderId: order.id,
+        wallet: billing.getWallet(order.userId),
+      };
+    }
+
+    const refOrderId = session.metadata.order_id ?? session.clientReferenceId ?? null;
+    if (refOrderId && refOrderId !== order.id) {
+      return reply.code(409).send({
+        error: "ORDER_MISMATCH",
+        message: "Stripe session reference does not match this order.",
+      });
+    }
+    if (
+      session.amountTotal !== order.amountCents ||
+      (session.currency ?? "").toLowerCase() !== order.currency.toLowerCase()
+    ) {
+      return reply.code(409).send({
+        error: "AMOUNT_MISMATCH",
+        message: "Stripe payment amount or currency does not match this order.",
+      });
+    }
+
+    const result = billing.creditTopup({
+      userId: order.userId,
+      amountMicrocredits: order.amountMicrocredits,
+      idempotencyKey: `stripe_order:${order.id}`,
+      referenceType: "stripe_checkout",
+      referenceId: session.id,
+      metadata: { orderId: order.id, source: "checkout_confirm" },
+    });
+
+    orders.markStatus(order.id, "completed");
+
+    audits.record({
+      actorUserId: order.userId,
+      action: "billing.checkout_confirmed",
+      resourceType: "wallet",
+      resourceId: order.userId,
+      status: "success",
+      metadata: {
+        provider: "stripe",
+        sessionId: session.id,
+        orderId: order.id,
+        applied: result.applied,
+        amountMicrocredits: order.amountMicrocredits,
+      },
+    });
+
+    return {
+      ok: true,
+      status: "completed",
+      applied: result.applied,
+      orderId: order.id,
+      amountCredits: order.amountCredits,
+      wallet: result.wallet,
+    };
+  });
+
   // Official Stripe Webhook endpoint — verifies `Stripe-Signature` HMAC-SHA256 against RAW body bytes.
   app.post("/api/v1/webhooks/payments", async (request, reply) => {
     if (!webhookSecret) {
@@ -449,7 +582,7 @@ export function registerBillingRoutes(
       const result = billing.creditTopup({
         userId,
         amountMicrocredits,
-        idempotencyKey: `stripe:${event.id}`,
+        idempotencyKey: order ? `stripe_order:${order.id}` : `stripe_session:${obj?.id ?? event.id}`,
         referenceType: "stripe_checkout",
         referenceId: obj?.id ?? event.id,
         metadata: { orderId: order?.id ?? null, stripeEventId: event.id },
