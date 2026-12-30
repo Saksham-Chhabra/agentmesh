@@ -120,7 +120,22 @@ export async function loadWwawNetwork(input: {
 
   const networkRes = await fetchFn(entry.network_url, { signal: input.signal });
   if (!networkRes.ok) {
-    throw new Error(`Failed to fetch network definition (${networkRes.status}) from ${entry.network_url}.`);
+    let serverReason = "";
+    try {
+      const errBody = (await networkRes.json()) as { message?: string };
+      if (typeof errBody.message === "string" && errBody.message.trim()) {
+        serverReason = errBody.message.trim();
+      }
+    } catch {
+      // non-JSON error response
+    }
+    const hint =
+      networkRes.status === 403
+        ? " Switch to Hosted mode (Platform model or Hosted BYOK) to run paid or protected agents."
+        : "";
+    throw new Error(
+      `Failed to fetch network definition (${networkRes.status}) from ${entry.network_url}.${serverReason ? ` ${serverReason}` : ""}${hint}`,
+    );
   }
   const networkRaw = (await networkRes.json()) as unknown;
   const validation = validateResolvedNetworkGraph(networkRaw);

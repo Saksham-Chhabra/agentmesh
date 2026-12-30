@@ -1,6 +1,4 @@
 import crypto from "node:crypto";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
@@ -29,9 +27,6 @@ import {
 import { z } from "zod";
 import { validateToolCallArgs } from "./mcp-validator.js";
 import { runHostedOrchestration } from "./orchestrator.js";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(__dirname, "../../../..");
 
 const ExecuteRequestSchema = z
   .object({
@@ -105,14 +100,14 @@ export async function buildHostedApp(options?: {
 }) {
   const env = options?.env ?? process.env;
   const dbPath =
-    env.DATABASE_PATH === ":memory:"
+    env.MONGODB_URI?.trim() ||
+    env.DATABASE_URL?.trim() ||
+    (env.DATABASE_PATH === ":memory:"
       ? ":memory:"
-      : env.DATABASE_PATH
-        ? path.resolve(REPO_ROOT, env.DATABASE_PATH)
-        : path.resolve(REPO_ROOT, "data/agentmesh.sqlite");
+      : "mongodb://127.0.0.1:27017/agentmesh?directConnection=true");
 
-  const db = options?.db ?? new AgentMeshDatabase(dbPath);
-  db.migrate();
+  const db = options?.db ?? new AgentMeshDatabase(dbPath, env.MONGODB_DB_NAME);
+  await db.migrate();
 
   const sessions = new SessionRepository(db);
   const apiKeys = new ApiKeyRepository(db);
@@ -142,13 +137,13 @@ export async function buildHostedApp(options?: {
   });
   await app.register(rateLimit, { max: 60, timeWindow: 60_000 });
 
-  function authenticate(authorization?: string) {
+  async function authenticate(authorization?: string) {
     if (!authorization || !authorization.toLowerCase().startsWith("bearer ")) return null;
     const raw = authorization.slice(7).trim();
     if (raw.length < 16) return null;
     const hash = sha256(raw);
     if (raw.startsWith("am_live_")) {
-      const key = apiKeys.findActiveByHash(hash);
+      const key = await apiKeys.findActiveByHash(hash);
       if (!key) return null;
       return {
         sessionId: key.apiKeyId,
@@ -159,7 +154,7 @@ export async function buildHostedApp(options?: {
         expiresAt: "",
       };
     }
-    return sessions.findActiveByTokenHash(hash);
+    return await sessions.findActiveByTokenHash(hash);
   }
 
   app.get("/health", async () => ({
@@ -186,7 +181,7 @@ export async function buildHostedApp(options?: {
   });
 
   app.post("/v1/execute", async (request, reply) => {
-    const session = authenticate(request.headers.authorization);
+    const session = await authenticate(request.headers.authorization);
     if (!session) {
       return reply.code(401).send({ error: "UNAUTHORIZED", message: "Bearer session token required." });
     }
@@ -201,22 +196,21 @@ export async function buildHostedApp(options?: {
     const body = ExecuteRequestSchema.parse(request.body);
     const executionId = crypto.randomUUID();
     const startedAt = Date.now();
-    const network = networks.findBySlug(body.networkSlug);
+    const network = await networks.findBySlug(body.networkSlug);
 
     if (!network || network.status !== "published" || !network.latestPublishedVersion) {
       return reply.code(404).send({ error: "NOT_FOUND", message: "Published network not found." });
     }
 
-    // Access control for private networks
     const isOwner = network.ownerUserId === session.userId;
     const isAdmin = session.role === "admin";
     if (
       network.visibility === "private" &&
       !isOwner &&
       !isAdmin &&
-      !publishes.hasUserPermission(network.id, session.userId, "execute")
+      !(await publishes.hasUserPermission(network.id, session.userId, "execute"))
     ) {
-      billing.logExecution({
+      await billing.logExecution({
         executionId,
         networkId: network.id,
         networkVersion: network.latestPublishedVersion,
@@ -234,7 +228,7 @@ export async function buildHostedApp(options?: {
     }
 
     const targetVersion = body.version ?? network.latestPublishedVersion;
-    const versionRow = publishes.findVersion(network.id, targetVersion);
+    const versionRow = await publishes.findVersion(network.id, targetVersion);
     if (!versionRow) {
       return reply.code(404).send({ error: "VERSION_NOT_FOUND", message: `Version ${targetVersion} not found.` });
     }
@@ -261,7 +255,7 @@ export async function buildHostedApp(options?: {
     } else {
       const resolved = resolvePlatformProvider(body.modelTier, env);
       if (!resolved.available) {
-        billing.logExecution({
+        await billing.logExecution({
           executionId,
           networkId: network.id,
           networkVersion: targetVersion,
@@ -283,10 +277,9 @@ export async function buildHostedApp(options?: {
       provider = resolved;
     }
 
-    // Check active subscription monthly allowance first
     let coveredBySubscription = false;
     if (network.pricingMode !== "free_local" && !isOwner) {
-      const subCheck = billing.consumeSubscriptionAllowance(session.userId, network.id);
+      const subCheck = await billing.consumeSubscriptionAllowance(session.userId, network.id);
       coveredBySubscription = subCheck.covered;
     }
 
@@ -299,8 +292,7 @@ export async function buildHostedApp(options?: {
       Math.ceil((body.input.length + (frontAgent.instructions?.length ?? 0)) / 3) + 64,
     );
 
-    // Load active creator pricing plan (usage_based / per_invocation) if configured
-    const activePlans = billing.listPricingPlans(network.id, false);
+    const activePlans = await billing.listPricingPlans(network.id, false);
     const usagePlanRow =
       activePlans.find((p) => p.billingMode === "usage_based") ??
       activePlans.find((p) => p.billingMode === "per_invocation") ??
@@ -331,7 +323,7 @@ export async function buildHostedApp(options?: {
         }
       : null;
 
-    const allSettings = settings.getAll();
+    const allSettings = await settings.getAll();
     const commissionBps = Number(allSettings.platform_commission_bps ?? DEFAULT_COMMISSION_BPS);
     const microcreditsPerUsd = Number(allSettings.microcredits_per_usd ?? DEFAULT_MICROCREDITS_PER_USD);
     const marginMultiplier = Number(
@@ -366,7 +358,7 @@ export async function buildHostedApp(options?: {
     let reservationId: string | null = null;
     if (requiredMicrocredits > 0) {
       try {
-        const res = billing.reserveCredits({
+        const res = await billing.reserveCredits({
           userId: session.userId,
           networkId: network.id,
           amountMicrocredits: requiredMicrocredits,
@@ -386,6 +378,12 @@ export async function buildHostedApp(options?: {
       const parsedLinks = versionRow.linksJson
         ? LinksManifestSchema.safeParse(JSON.parse(versionRow.linksJson))
         : null;
+      if (parsedLinks && !parsedLinks.success) {
+        app.log.warn(
+          { slug: network.slug, version: targetVersion, issues: parsedLinks.error.issues },
+          "links.json failed LinksManifestSchema validation",
+        );
+      }
       const linksManifest = parsedLinks?.success ? parsedLinks.data : null;
 
       const orchestration = await runHostedOrchestration({
@@ -401,15 +399,15 @@ export async function buildHostedApp(options?: {
         maxOutputTokens,
         maxSteps: Math.max(1, Math.min(32, resolvedNet.max_steps ?? 16)),
         maxDelegationDepth: Math.max(1, Math.min(8, network.maxDelegationDepth ?? 3)),
-        maxTotalTokens: Math.max(1_024, Math.min(128_000, (resolvedNet.llm_config?.max_tokens ?? 2_048) * 12)),
+        maxTotalTokens: Math.max(1_024, Math.min(128_000, (resolvedNet.llm_config?.max_tokens ?? 2_048) * 24)),
         timeoutMs: (resolvedNet.max_execution_seconds ?? 60) * 1000,
         nodeEnv: env.NODE_ENV ?? "development",
         fetchImpl: fetchFn,
         peerLookup: {
-          findPublishedBySlug: (peerSlug) => {
-            const pNet = networks.findBySlug(peerSlug);
+          findPublishedBySlug: async (peerSlug) => {
+            const pNet = await networks.findBySlug(peerSlug);
             if (!pNet || pNet.status !== "published" || !pNet.latestPublishedVersion) return null;
-            const pVer = publishes.findVersion(pNet.id, pNet.latestPublishedVersion);
+            const pVer = await publishes.findVersion(pNet.id, pNet.latestPublishedVersion);
             if (!pVer) return null;
             const pLinksRaw = pVer.linksJson ? LinksManifestSchema.safeParse(JSON.parse(pVer.linksJson)) : null;
             return {
@@ -424,10 +422,10 @@ export async function buildHostedApp(options?: {
               links: pLinksRaw?.success ? pLinksRaw.data : null,
             };
           },
-          canCallerExecute: (peerNetworkId, peerOwnerUserId, peerVisibility) => {
+          canCallerExecute: async (peerNetworkId, peerOwnerUserId, peerVisibility) => {
             if (peerVisibility !== "private") return true;
             if (isAdmin || peerOwnerUserId === session.userId) return true;
-            return publishes.hasUserPermission(peerNetworkId, session.userId, "execute");
+            return await publishes.hasUserPermission(peerNetworkId, session.userId, "execute");
           },
         },
       });
@@ -461,7 +459,7 @@ export async function buildHostedApp(options?: {
         refundedHoldMicrocredits: 0,
       };
       if (reservationId) {
-        settlement = billing.captureReservation({
+        settlement = await billing.captureReservation({
           reservationId,
           executionId,
           actualCostMicrocredits: pricing.totalChargedMicrocredits,
@@ -498,7 +496,7 @@ export async function buildHostedApp(options?: {
       for (const dp of orchestration.delegatedPeers) {
         if (dp.pricingMode === "free_local" || dp.priceMicrocredits <= 0) continue;
         if (dp.ownerUserId === session.userId) continue;
-        const ps = billing.settleDelegatedPeerFee({
+        const ps = await billing.settleDelegatedPeerFee({
           callerUserId: session.userId,
           peerNetworkId: dp.networkId,
           peerCreatorUserId: dp.ownerUserId,
@@ -516,7 +514,7 @@ export async function buildHostedApp(options?: {
 
       const latencyMs = Date.now() - startedAt;
       const grandTotalCharged = settlement.chargedMicrocredits + totalPeerCharged;
-      billing.logExecution({
+      await billing.logExecution({
         executionId,
         networkId: network.id,
         networkVersion: targetVersion,
@@ -551,12 +549,12 @@ export async function buildHostedApp(options?: {
         },
       };
     } catch (err) {
-      if (reservationId) billing.releaseReservation(reservationId, "execution_exception");
+      if (reservationId) await billing.releaseReservation(reservationId, "execution_exception");
       const errMsg = err instanceof Error ? err.message : "Execution failed. Reservation released.";
       const providerHttpMatch = /^PROVIDER_HTTP_(\d+)$/.exec(errMsg);
       if (providerHttpMatch) {
         const status = providerHttpMatch[1];
-        billing.logExecution({
+        await billing.logExecution({
           executionId,
           networkId: network.id,
           networkVersion: targetVersion,
@@ -575,7 +573,7 @@ export async function buildHostedApp(options?: {
           message: `Upstream inference returned HTTP ${status}. Credit reservation was released.`,
         });
       }
-      billing.logExecution({
+      await billing.logExecution({
         executionId,
         networkId: network.id,
         networkVersion: targetVersion,
@@ -599,7 +597,7 @@ export async function buildHostedApp(options?: {
   });
 
   app.addHook("onClose", async () => {
-    db.close();
+    await db.close();
   });
 
   return { app, db };

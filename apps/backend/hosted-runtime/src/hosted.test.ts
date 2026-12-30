@@ -39,7 +39,7 @@ test("MCP tool validator enforces schemas, allowlist, and write confirmation + i
 
 test("Hosted runtime: paid execution atomically reserves/captures credits, splits commission, releases on failure", async () => {
   const db = new AgentMeshDatabase(":memory:");
-  db.migrate();
+  await db.migrate();
 
   const users = new UserRepository(db);
   const sessions = new SessionRepository(db);
@@ -47,21 +47,20 @@ test("Hosted runtime: paid execution atomically reserves/captures credits, split
   const publishes = new PublishRepository(db);
   const billing = new BillingRepository(db);
 
-  const creator = users.createWithWallet({
+  const creator = await users.createWithWallet({
     email: "creator@hosted.test",
     displayName: "Creator",
     role: "developer",
     passwordHash: "hash",
   });
-  const consumer = users.createWithWallet({
+  const consumer = await users.createWithWallet({
     email: "buyer@hosted.test",
     displayName: "Buyer",
     role: "consumer",
     passwordHash: "hash",
   });
 
-  // Top up buyer wallet with 100,000 microcredits (0.10 MESH) via backend ledger
-  billing.creditTopup({
+  await billing.creditTopup({
     userId: consumer.id,
     amountMicrocredits: 100_000,
     idempotencyKey: "seed_topup_1",
@@ -70,7 +69,7 @@ test("Hosted runtime: paid execution atomically reserves/captures credits, split
   });
 
   const rawBuyerToken = crypto.randomBytes(24).toString("base64url");
-  sessions.create({
+  await sessions.create({
     userId: consumer.id,
     tokenHash: crypto.createHash("sha256").update(rawBuyerToken).digest("hex"),
     ttlHours: 2,
@@ -113,7 +112,7 @@ test("Hosted runtime: paid execution atomically reserves/captures credits, split
     ],
   };
 
-  const net = networks.create({
+  const net = await networks.create({
     ownerUserId: creator.id,
     slug: "paid-analyst",
     title: "Paid Analyst",
@@ -136,7 +135,7 @@ test("Hosted runtime: paid execution atomically reserves/captures credits, split
     },
   });
 
-  publishes.publishVersion({
+  await publishes.publishVersion({
     networkId: net.id,
     slug: net.slug,
     version: "1.0.0",
@@ -157,7 +156,6 @@ test("Hosted runtime: paid execution atomically reserves/captures credits, split
     checksumSha256: "a".repeat(64),
   });
 
-  // 1. Unconfigured provider returns 503 explicitly — NEVER charges buyer!
   const unconf = await buildHostedApp({ db, env: { NODE_ENV: "test" } });
   const unavailableRes = await unconf.app.inject({
     method: "POST",
@@ -166,7 +164,7 @@ test("Hosted runtime: paid execution atomically reserves/captures credits, split
     payload: { networkSlug: "paid-analyst", input: "Summarize Q4", modelTier: "primary" },
   });
   assert.equal(unavailableRes.statusCode, 503);
-  assert.equal(billing.getWallet(consumer.id)?.balanceMicrocredits, 100_000);
+  assert.equal((await billing.getWallet(consumer.id))?.balanceMicrocredits, 100_000);
 
   // 2. Configured provider succeeds -> charges dynamic platform compute (cost+margin floor) + creator fee,
   //    keeps compute + 15% commission for platform, credits creator 85% of creator fee, refunds unused hold!
@@ -213,12 +211,11 @@ test("Hosted runtime: paid execution atomically reserves/captures credits, split
   );
 
   const expectedBalAfterOk = 100_000 - okBody.billing.chargedMicrocredits;
-  assert.equal(billing.getWallet(consumer.id)?.balanceMicrocredits, expectedBalAfterOk);
-  assert.equal(billing.getWallet(consumer.id)?.reservedMicrocredits, 0);
-  assert.equal(billing.getWallet(creator.id)?.balanceMicrocredits, 8_500);
-  assert.equal(billing.listCreatorEarnings(creator.id).totals.netMicrocredits, 8_500);
+  assert.equal((await billing.getWallet(consumer.id))?.balanceMicrocredits, expectedBalAfterOk);
+  assert.equal((await billing.getWallet(consumer.id))?.reservedMicrocredits, 0);
+  assert.equal((await billing.getWallet(creator.id))?.balanceMicrocredits, 8_500);
+  assert.equal((await billing.listCreatorEarnings(creator.id)).totals.netMicrocredits, 8_500);
 
-  // 3. Upstream failure releases reservation cleanly (buyer balance unchanged!)
   const failing = await buildHostedApp({
     db,
     env: { NODE_ENV: "test", DEEPSEEK_API_KEY: "test-key", DEEPSEEK_BASE_URL: "https://api.deepseek.com" },
@@ -231,8 +228,8 @@ test("Hosted runtime: paid execution atomically reserves/captures credits, split
     payload: { networkSlug: "paid-analyst", input: "Retry", modelTier: "primary" },
   });
   assert.equal(failRes.statusCode, 502);
-  assert.equal(billing.getWallet(consumer.id)?.balanceMicrocredits, expectedBalAfterOk);
-  assert.equal(billing.getWallet(consumer.id)?.reservedMicrocredits, 0);
+  assert.equal((await billing.getWallet(consumer.id))?.balanceMicrocredits, expectedBalAfterOk);
+  assert.equal((await billing.getWallet(consumer.id))?.reservedMicrocredits, 0);
 
   // 4. Dynamic model pricing: premium costs strictly more than primary, and BYOK costs strictly less than primary
   const premiumApp = await buildHostedApp({
@@ -255,7 +252,7 @@ test("Hosted runtime: paid execution atomically reserves/captures credits, split
   });
 
   // Top up so buyer covers premium max hold (with 10 MESH = $1.00 USD default rate)
-  billing.creditTopup({
+  await billing.creditTopup({
     userId: consumer.id,
     amountMicrocredits: 500_000,
     idempotencyKey: "seed_topup_2",
@@ -312,21 +309,21 @@ test("Hosted runtime: paid execution atomically reserves/captures credits, split
   // 5. Owner self-use: never pays themselves a creator fee (and logs no fake earnings),
   //    but ALWAYS covers platform compute/routing cost so the platform never runs at a loss.
   const rawCreatorToken = crypto.randomBytes(24).toString("base64url");
-  sessions.create({
+  await sessions.create({
     userId: creator.id,
     tokenHash: crypto.createHash("sha256").update(rawCreatorToken).digest("hex"),
     ttlHours: 2,
     userAgent: "test",
     ipAddress: "127.0.0.1",
   });
-  billing.creditTopup({
+  await billing.creditTopup({
     userId: creator.id,
     amountMicrocredits: 100_000,
     idempotencyKey: "seed_creator_topup",
     referenceType: "test_seed",
     referenceId: "t3",
   });
-  const earningsCountBefore = billing.listCreatorEarnings(creator.id).items.length;
+  const earningsCountBefore = (await billing.listCreatorEarnings(creator.id)).items.length;
 
   const ownerPrimary = await premiumApp.app.inject({
     method: "POST",
@@ -356,11 +353,10 @@ test("Hosted runtime: paid execution atomically reserves/captures credits, split
   const ob = ownerByok.json().billing.breakdown;
   assert.equal(ob.creatorFeeMicrocredits, 0);
   assert.equal(ob.rawProviderCostMicrousd, 0);
-  assert.ok(ob.platformComputeFeeMicrocredits > 0); // server routing cost still covered
-  assert.equal(billing.listCreatorEarnings(creator.id).items.length, earningsCountBefore);
+  assert.ok(ob.platformComputeFeeMicrocredits > 0);
+  assert.equal((await billing.listCreatorEarnings(creator.id)).items.length, earningsCountBefore);
 
-  // 6. Subscription-only network blocks non-subscribers with 402 SUBSCRIPTION_REQUIRED
-  const subNet = networks.create({
+  const subNet = await networks.create({
     ownerUserId: creator.id,
     slug: "sub-only-agent",
     title: "Sub Only Agent",
@@ -382,7 +378,7 @@ test("Hosted runtime: paid execution atomically reserves/captures credits, split
       checksumSha256: "b".repeat(64),
     },
   });
-  publishes.publishVersion({
+  await publishes.publishVersion({
     networkId: subNet.id,
     slug: subNet.slug,
     version: "1.0.0",
@@ -411,38 +407,38 @@ test("Hosted runtime: paid execution atomically reserves/captures credits, split
   assert.equal(unsubRes.statusCode, 402);
   assert.equal(unsubRes.json().error, "SUBSCRIPTION_REQUIRED");
 
-  db.close();
+  await db.close();
 });
 
 test("Hosted runtime: multi-agent sub-delegation, hosted paid peer settlement, private ACL block, and external WWAW peer", async () => {
   const db = new AgentMeshDatabase(":memory:");
-  db.migrate();
+  await db.migrate();
   const users = new UserRepository(db);
   const sessions = new SessionRepository(db);
   const networks = new NetworkRepository(db);
   const publishes = new PublishRepository(db);
   const billing = new BillingRepository(db);
 
-  const creatorA = users.createWithWallet({
+  const creatorA = await users.createWithWallet({
     email: "a@peer.test",
     displayName: "Creator A",
     role: "developer",
     passwordHash: "hash",
   });
-  const creatorB = users.createWithWallet({
+  const creatorB = await users.createWithWallet({
     email: "b@peer.test",
     displayName: "Creator B",
     role: "developer",
     passwordHash: "hash",
   });
-  const buyer = users.createWithWallet({
+  const buyer = await users.createWithWallet({
     email: "buyer@peer.test",
     displayName: "Buyer",
     role: "consumer",
     passwordHash: "hash",
   });
 
-  billing.creditTopup({
+  await billing.creditTopup({
     userId: buyer.id,
     amountMicrocredits: 200_000,
     idempotencyKey: "peer_topup_1",
@@ -450,7 +446,7 @@ test("Hosted runtime: multi-agent sub-delegation, hosted paid peer settlement, p
     referenceId: "p1",
   });
   const rawBuyerToken = crypto.randomBytes(24).toString("base64url");
-  sessions.create({
+  await sessions.create({
     userId: buyer.id,
     tokenHash: crypto.createHash("sha256").update(rawBuyerToken).digest("hex"),
     ttlHours: 2,
@@ -494,7 +490,7 @@ test("Hosted runtime: multi-agent sub-delegation, hosted paid peer settlement, p
   };
 
   // Creator B publishes a paid discoverable peer agent
-  const peerB = networks.create({
+  const peerB = await networks.create({
     ownerUserId: creatorB.id,
     slug: "peer-research",
     title: "Peer Research",
@@ -516,7 +512,7 @@ test("Hosted runtime: multi-agent sub-delegation, hosted paid peer settlement, p
       checksumSha256: "c".repeat(64),
     },
   });
-  publishes.publishVersion({
+  await publishes.publishVersion({
     networkId: peerB.id,
     slug: peerB.slug,
     version: "1.0.0",
@@ -537,8 +533,7 @@ test("Hosted runtime: multi-agent sub-delegation, hosted paid peer settlement, p
     checksumSha256: "c".repeat(64),
   });
 
-  // Creator A publishes a coordinator agent that calls internal sub-agent + Creator B peer + external WWAW peer
-  const netA = networks.create({
+  const netA = await networks.create({
     ownerUserId: creatorA.id,
     slug: "coordinator-a",
     title: "Coordinator A",
@@ -560,7 +555,7 @@ test("Hosted runtime: multi-agent sub-delegation, hosted paid peer settlement, p
       checksumSha256: "d".repeat(64),
     },
   });
-  publishes.publishVersion({
+  await publishes.publishVersion({
     networkId: netA.id,
     slug: netA.slug,
     version: "1.0.0",
@@ -711,10 +706,10 @@ test("Hosted runtime: multi-agent sub-delegation, hosted paid peer settlement, p
   assert.equal(body.usage.inputTokens, 390);
   assert.equal(body.usage.outputTokens, 115);
   // BOTH Creator A (10,000 * 85% = 8,500) AND Creator B (5,000 * 85% = 4,250) got paid!
-  assert.equal(billing.getWallet(creatorA.id)?.balanceMicrocredits, 8_500);
-  assert.equal(billing.getWallet(creatorB.id)?.balanceMicrocredits, 4_250);
+  assert.equal((await billing.getWallet(creatorA.id))?.balanceMicrocredits, 8_500);
+  assert.equal((await billing.getWallet(creatorB.id))?.balanceMicrocredits, 4_250);
   assert.equal(body.billing.peerSettlements.length, 1);
   assert.equal(body.billing.peerSettlements[0].slug, "peer-research");
 
-  db.close();
+  await db.close();
 });

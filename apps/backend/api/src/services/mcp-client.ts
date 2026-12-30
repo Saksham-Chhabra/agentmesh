@@ -1,6 +1,7 @@
 export interface DiscoveredMcpTool {
   name: string;
   description: string;
+  isWriteOperation?: boolean;
   inputSchema: Record<string, unknown>;
 }
 
@@ -92,6 +93,7 @@ export async function discoverMcpTools(input: {
       .map((t) => ({
         name: String(t.name),
         description: typeof t.description === "string" ? t.description : "",
+        ...(typeof t.isWriteOperation === "boolean" ? { isWriteOperation: t.isWriteOperation } : {}),
         inputSchema:
           t.inputSchema && typeof t.inputSchema === "object"
             ? (t.inputSchema as Record<string, unknown>)

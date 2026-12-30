@@ -338,7 +338,8 @@ export function buildResolvedNetworkFromDraft(
 }
 
 export function buildLinksManifestFromDraft(slug: string, draft: NetworkDraftDefinition): LinksManifest | null {
-  if (draft.peers.length === 0) return null;
+  const mcpList = draft.mcpServers ?? [];
+  if (draft.peers.length === 0 && mcpList.length === 0) return null;
   const peers: LinksManifest["peers"] = {};
   for (const peer of draft.peers) {
     peers[peer.alias] = {
@@ -348,10 +349,20 @@ export function buildLinksManifestFromDraft(slug: string, draft: NetworkDraftDef
       requires_consent: peer.requiresConsent,
     };
   }
+  const mcp_servers: NonNullable<LinksManifest["mcp_servers"]> = {};
+  for (const server of mcpList) {
+    mcp_servers[server.alias] = {
+      url: server.url,
+      description: server.description || undefined,
+      ...(server.allowedTools.length > 0 ? { allowed_tools: server.allowedTools } : {}),
+      allow_writes: server.allowWrites,
+    };
+  }
   return LinksManifestSchema.parse({
     spec_profile: WWAW_SPEC_PROFILE,
     network: slug,
     peers,
+    ...(Object.keys(mcp_servers).length > 0 ? { mcp_servers } : {}),
   });
 }
 

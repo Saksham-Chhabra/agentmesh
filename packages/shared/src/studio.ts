@@ -85,6 +85,17 @@ export const NetworkPeerLinkSchema = z
   .strict();
 export type NetworkPeerLink = z.infer<typeof NetworkPeerLinkSchema>;
 
+export const NetworkMcpServerLinkSchema = z
+  .object({
+    alias: AgentHandleSchema,
+    url: HttpUrlSchema,
+    description: z.string().trim().max(500).default(""),
+    allowedTools: z.array(z.string().trim().min(1).max(120)).max(64).default([]),
+    allowWrites: z.boolean().default(false),
+  })
+  .strict();
+export type NetworkMcpServerLink = z.infer<typeof NetworkMcpServerLinkSchema>;
+
 export const NetworkAgentNodeSchema = z
   .object({
     name: AgentHandleSchema,
@@ -129,6 +140,7 @@ export const NetworkDraftDefinitionSchema = z
     privateContextPolicy: PrivateContextPolicySchema.default("deny_by_default"),
     slyDataSchema: JsonSchemaObjectSchema.nullable().optional(),
     peers: z.array(NetworkPeerLinkSchema).max(25).default([]),
+    mcpServers: z.array(NetworkMcpServerLinkSchema).max(25).optional(),
     agents: z.array(NetworkAgentNodeSchema).min(1, "A network must contain at least one agent.").max(50),
   })
   .strict();

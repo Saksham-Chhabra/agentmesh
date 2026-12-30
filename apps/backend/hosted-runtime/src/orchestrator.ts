@@ -6,7 +6,7 @@ import {
 } from "@agentmesh/shared";
 
 export interface HostedTraceEntry {
-  type: "sub_agent" | "peer_wwaw" | "peer_hosted" | "budget_limit" | "error";
+  type: "sub_agent" | "peer_wwaw" | "peer_hosted" | "mcp_tool" | "budget_limit" | "error";
   from: string;
   to: string;
   depth: number;
@@ -27,7 +27,17 @@ export interface HostedDelegatedPeer {
 }
 
 export interface HostedPeerNetworkLookup {
-  findPublishedBySlug: (slug: string) => {
+  findPublishedBySlug: (slug: string) => Promise<{
+    id: string;
+    slug: string;
+    ownerUserId: string;
+    visibility: "public" | "discoverable" | "private";
+    pricingMode: "free_local" | "per_execution" | "subscription";
+    priceMicrocredits: number;
+    latestPublishedVersion: string;
+    resolvedNetwork: ResolvedNetwork;
+    links: LinksManifest | null;
+  } | null> | {
     id: string;
     slug: string;
     ownerUserId: string;
@@ -38,7 +48,7 @@ export interface HostedPeerNetworkLookup {
     resolvedNetwork: ResolvedNetwork;
     links: LinksManifest | null;
   } | null;
-  canCallerExecute: (networkId: string, ownerUserId: string, visibility: "public" | "discoverable" | "private") => boolean;
+  canCallerExecute: (networkId: string, ownerUserId: string, visibility: "public" | "discoverable" | "private") => Promise<boolean> | boolean;
 }
 
 export interface OrchestratorInput {
@@ -175,6 +185,137 @@ function buildAgentTools(
     }
   }
   return defs;
+}
+
+interface McpBinding {
+  alias: string;
+  url: string;
+  toolName: string;
+  isWrite: boolean;
+  allowWrites: boolean;
+}
+
+interface McpToolMeta {
+  name?: string;
+  description?: string;
+  isWriteOperation?: boolean;
+  inputSchema?: Record<string, unknown>;
+}
+
+const MAX_MCP_RESULT_CHARS = 6_000;
+
+async function callMcpJsonRpc(
+  url: string,
+  rpcMethod: "tools/list" | "tools/call",
+  params: Record<string, unknown>,
+  timeoutMs: number,
+  nodeEnv: string,
+  fetchImpl: typeof fetch,
+): Promise<Record<string, unknown>> {
+  if (!isSafePeerUrl(url, nodeEnv)) {
+    throw new Error(`Blocked unsafe MCP URL: ${url}`);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.min(timeoutMs, 10_000));
+  try {
+    // Zero API keys or private sly_data forwarded to external MCP servers!
+    const res = await fetchImpl(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method: rpcMethod, params }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new Error(`MCP server returned HTTP ${res.status} for ${url}`);
+    }
+    const rpc = (await res.json()) as {
+      result?: Record<string, unknown>;
+      error?: { message?: string };
+    };
+    if (rpc.error) {
+      throw new Error(rpc.error.message || "MCP JSON-RPC error");
+    }
+    return rpc.result ?? {};
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function discoverMcpToolBindings(
+  agent: ResolvedNetwork["tools"][number],
+  links: LinksManifest | null,
+  timeoutMs: number,
+  nodeEnv: string,
+  fetchImpl: typeof fetch,
+  depth: number,
+  trace: HostedTraceEntry[],
+): Promise<{ defs: OpenAiToolDef[]; bindings: Map<string, McpBinding> }> {
+  const defs: OpenAiToolDef[] = [];
+  const bindings = new Map<string, McpBinding>();
+  const servers = links?.mcp_servers;
+  if (!servers) return { defs, bindings };
+
+  for (const ref of agent.tools ?? []) {
+    if (!ref.startsWith("mcp:")) continue;
+    const alias = ref.slice("mcp:".length);
+    const server = servers[alias];
+    if (!server) {
+      trace.push({
+        type: "mcp_tool",
+        from: agent.name,
+        to: `mcp:${alias}`,
+        depth: depth + 1,
+        status: "error",
+        summary: `MCP alias "${alias}" is not declared in links.json mcp_servers.`,
+      });
+      continue;
+    }
+
+    try {
+      const result = await callMcpJsonRpc(server.url, "tools/list", {}, timeoutMs, nodeEnv, fetchImpl);
+      const rawTools = Array.isArray(result.tools) ? (result.tools as McpToolMeta[]) : [];
+      for (const tool of rawTools) {
+        if (!tool.name) continue;
+        if (server.allowed_tools && server.allowed_tools.length > 0 && !server.allowed_tools.includes(tool.name)) {
+          continue;
+        }
+        const isWrite = Boolean(tool.isWriteOperation);
+        if (isWrite && !server.allow_writes) continue;
+
+        const fnName = `mcp__${alias}__${tool.name}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+        if (bindings.has(fnName)) continue;
+        bindings.set(fnName, {
+          alias,
+          url: server.url,
+          toolName: tool.name,
+          isWrite,
+          allowWrites: Boolean(server.allow_writes),
+        });
+        defs.push({
+          type: "function",
+          function: {
+            name: fnName,
+            description: `[MCP ${alias}] ${tool.description || tool.name}`,
+            parameters:
+              tool.inputSchema && typeof tool.inputSchema === "object"
+                ? tool.inputSchema
+                : { type: "object", properties: {} },
+          },
+        });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "MCP discovery failed.";
+      trace.push({
+        type: "mcp_tool",
+        from: agent.name,
+        to: `mcp:${alias}`,
+        depth: depth + 1,
+        status: "error",
+        summary: msg.slice(0, 180),
+      });
+    }
+  }
+  return { defs, bindings };
 }
 
 async function fetchJsonWithTimeout(
@@ -315,7 +456,17 @@ export async function runHostedOrchestration(input: OrchestratorInput): Promise<
       throw new Error(`Delegation depth ${depth} exceeded limit of ${input.maxDelegationDepth}.`);
     }
 
-    const tools = buildAgentTools(agent, network, links);
+    const baseTools = buildAgentTools(agent, network, links);
+    const mcp = await discoverMcpToolBindings(
+      agent,
+      links,
+      input.timeoutMs,
+      input.nodeEnv,
+      input.fetchImpl,
+      depth,
+      trace,
+    );
+    const tools = [...baseTools, ...mcp.defs];
     const policyPrefix =
       `[AGENTMESH HOSTED RUNTIME POLICY]\n` +
       `You are "${agent.name}" (network: "${originSlug}"). ` +
@@ -357,7 +508,68 @@ export async function runHostedOrchestration(input: OrchestratorInput): Promise<
         }
 
         let toolOutput = "";
-        if (tc.function.name.startsWith("agent__")) {
+        const mcpBinding = mcp.bindings.get(tc.function.name);
+        if (mcpBinding) {
+          if (mcpBinding.isWrite && !mcpBinding.allowWrites) {
+            const msg = `Blocked write MCP tool "${mcpBinding.toolName}" on "${mcpBinding.alias}" (allow_writes is false).`;
+            toolOutput = JSON.stringify({ error: "MCP_WRITE_FORBIDDEN", message: msg });
+            trace.push({
+              type: "mcp_tool",
+              from: agent.name,
+              to: `mcp:${mcpBinding.alias}:${mcpBinding.toolName}`,
+              depth: depth + 1,
+              status: "denied",
+              summary: msg,
+            });
+          } else {
+            let parsedArgs: Record<string, unknown> = {};
+            try {
+              const maybeObj = JSON.parse(tc.function.arguments || "{}");
+              if (maybeObj && typeof maybeObj === "object" && !Array.isArray(maybeObj)) {
+                parsedArgs = maybeObj as Record<string, unknown>;
+              }
+            } catch {
+              parsedArgs = {};
+            }
+            try {
+              const rpcRes = await callMcpJsonRpc(
+                mcpBinding.url,
+                "tools/call",
+                { name: mcpBinding.toolName, arguments: parsedArgs },
+                input.timeoutMs,
+                input.nodeEnv,
+                input.fetchImpl,
+              );
+              const contentBlocks = Array.isArray(rpcRes.content)
+                ? (rpcRes.content as Array<{ text?: string }>)
+                : [];
+              const textOut =
+                contentBlocks.length > 0
+                  ? contentBlocks.map((b) => String(b.text ?? "")).join("\n")
+                  : JSON.stringify(rpcRes);
+              toolOutput = textOut.slice(0, MAX_MCP_RESULT_CHARS);
+              trace.push({
+                type: "mcp_tool",
+                from: agent.name,
+                to: `mcp:${mcpBinding.alias}:${mcpBinding.toolName}`,
+                depth: depth + 1,
+                status: "ok",
+                summary: toolOutput.slice(0, 180),
+              });
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : "MCP tool call failed.";
+              toolOutput = JSON.stringify({ error: "MCP_CALL_FAILED", message: msg });
+              trace.push({
+                type: "mcp_tool",
+                from: agent.name,
+                to: `mcp:${mcpBinding.alias}:${mcpBinding.toolName}`,
+                depth: depth + 1,
+                status: "error",
+                summary: msg.slice(0, 180),
+              });
+            }
+          }
+        } else if (tc.function.name.startsWith("agent__")) {
           const subName = tc.function.name.slice("agent__".length);
           const subAgent = network.tools.find((t) => t.name === subName);
           if (!subAgent) {
@@ -420,7 +632,7 @@ export async function runHostedOrchestration(input: OrchestratorInput): Promise<
             });
           } else {
             // Check if this peer resolves to a local AgentMesh published network first
-            const localPeer = input.peerLookup.findPublishedBySlug(peerLink.network_name);
+            const localPeer = await input.peerLookup.findPublishedBySlug(peerLink.network_name);
             if (localPeer) {
               if (visitedSlugs.has(localPeer.slug)) {
                 const msg = `Cycle detected: peer "${localPeer.slug}" is already active in this delegation chain.`;
@@ -434,11 +646,11 @@ export async function runHostedOrchestration(input: OrchestratorInput): Promise<
                   summary: msg,
                 });
               } else if (
-                !input.peerLookup.canCallerExecute(
+                !(await input.peerLookup.canCallerExecute(
                   localPeer.id,
                   localPeer.ownerUserId,
                   localPeer.visibility,
-                )
+                ))
               ) {
                 const msg = `Caller lacks execute permission for private peer "${localPeer.slug}".`;
                 toolOutput = JSON.stringify({ error: "PEER_FORBIDDEN", message: msg });

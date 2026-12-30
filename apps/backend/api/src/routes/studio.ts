@@ -119,33 +119,30 @@ export function registerStudioRoutes(
   // Creator Profile
   // ---------------------------------------------------------------------------
   app.get("/api/v1/profile/creator", { preHandler: creatorGuard }, async (request) => {
-    return { profile: profiles.findByUserId(request.authSession!.userId) };
+    return { profile: await profiles.findByUserId(request.authSession!.userId) };
   });
 
   app.put("/api/v1/profile/creator", { preHandler: creatorGuard }, async (request, reply) => {
     const body = CreatorProfileInputSchema.parse(request.body);
     const userId = request.authSession!.userId;
-    const conflict = profiles.findByHandle(body.handle);
+    const conflict = await profiles.findByHandle(body.handle);
     if (conflict && conflict.userId !== userId) {
       return reply.code(409).send({ error: "HANDLE_TAKEN", message: "That creator handle is already taken." });
     }
-    const profile = profiles.upsert(userId, body);
+    const profile = await profiles.upsert(userId, body);
     return { profile };
   });
 
-  // ---------------------------------------------------------------------------
-  // Individual Reusable Agents CRUD
-  // ---------------------------------------------------------------------------
   app.get("/api/v1/agents", { preHandler: creatorGuard }, async (request) => {
-    return { agents: agents.listByOwner(request.authSession!.userId) };
+    return { agents: await agents.listByOwner(request.authSession!.userId) };
   });
 
   app.post("/api/v1/agents", { preHandler: creatorGuard }, async (request, reply) => {
     const body = AgentDefinitionInputSchema.parse(request.body);
     const userId = request.authSession!.userId;
     try {
-      const created = agents.create(userId, body);
-      audits.record({
+      const created = await agents.create(userId, body);
+      await audits.record({
         actorUserId: userId,
         action: "agent.created",
         resourceType: "agent",
@@ -157,7 +154,7 @@ export function registerStudioRoutes(
       return reply.code(201).send({ agent: created });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
-      if (msg.includes("UNIQUE")) {
+      if (msg.includes("UNIQUE") || msg.includes("duplicate key") || msg.includes("E11000")) {
         return reply.code(409).send({ error: "AGENT_EXISTS", message: `Agent "${body.name}" already exists.` });
       }
       throw err;
@@ -166,7 +163,7 @@ export function registerStudioRoutes(
 
   app.put<{ Params: { id: string } }>("/api/v1/agents/:id", { preHandler: creatorGuard }, async (request, reply) => {
     const body = AgentDefinitionInputSchema.parse(request.body);
-    const updated = agents.update(request.params.id, request.authSession!.userId, body);
+    const updated = await agents.update(request.params.id, request.authSession!.userId, body);
     if (!updated) {
       return reply.code(404).send({ error: "NOT_FOUND", message: "Agent not found." });
     }
@@ -174,18 +171,15 @@ export function registerStudioRoutes(
   });
 
   app.delete<{ Params: { id: string } }>("/api/v1/agents/:id", { preHandler: creatorGuard }, async (request, reply) => {
-    const deleted = agents.delete(request.params.id, request.authSession!.userId);
+    const deleted = await agents.delete(request.params.id, request.authSession!.userId);
     if (!deleted) {
       return reply.code(404).send({ error: "NOT_FOUND", message: "Agent not found." });
     }
     return { ok: true };
   });
 
-  // ---------------------------------------------------------------------------
-  // Multi-Agent Networks (Studio Drafts, Compile, Validate, Export)
-  // ---------------------------------------------------------------------------
   app.get("/api/v1/networks", { preHandler: creatorGuard }, async (request) => {
-    return { networks: networks.listByOwner(request.authSession!.userId) };
+    return { networks: await networks.listByOwner(request.authSession!.userId) };
   });
 
   app.post("/api/v1/networks", { preHandler: creatorGuard }, async (request, reply) => {
@@ -200,12 +194,12 @@ export function registerStudioRoutes(
       });
     }
 
-    if (networks.findBySlug(body.slug)) {
+    if (await networks.findBySlug(body.slug)) {
       return reply.code(409).send({ error: "SLUG_EXISTS", message: `Network slug "${body.slug}" is already taken.` });
     }
 
     const compiled = compileDraft(body.slug, body.title, body.description, body.draftDefinition);
-    const created = networks.create({
+    const created = await networks.create({
       ownerUserId: userId,
       slug: body.slug,
       title: body.title,
@@ -220,7 +214,7 @@ export function registerStudioRoutes(
       validation: compiled.validation,
     });
 
-    audits.record({
+    await audits.record({
       actorUserId: userId,
       action: "network.created",
       resourceType: "network",
@@ -243,7 +237,7 @@ export function registerStudioRoutes(
   });
 
   app.get<{ Params: { id: string } }>("/api/v1/networks/:id", { preHandler: creatorGuard }, async (request, reply) => {
-    const network = networks.findById(request.params.id);
+    const network = await networks.findById(request.params.id);
     const session = request.authSession!;
     if (!network || (network.ownerUserId !== session.userId && session.role !== "admin")) {
       return reply.code(404).send({ error: "NOT_FOUND", message: "Network not found." });
@@ -252,7 +246,7 @@ export function registerStudioRoutes(
   });
 
   app.patch<{ Params: { id: string } }>("/api/v1/networks/:id", { preHandler: creatorGuard }, async (request, reply) => {
-    const existing = networks.findById(request.params.id);
+    const existing = await networks.findById(request.params.id);
     const session = request.authSession!;
     if (!existing || existing.ownerUserId !== session.userId) {
       return reply.code(404).send({ error: "NOT_FOUND", message: "Network not found." });
@@ -289,7 +283,7 @@ export function registerStudioRoutes(
         )
       : null;
 
-    const updated = networks.update(existing.id, {
+    const updated = await networks.update(existing.id, {
       ...body,
       draftHocon: compiled?.draftHocon,
       draftLinks: compiled?.draftLinks,
@@ -304,11 +298,11 @@ export function registerStudioRoutes(
   });
 
   app.delete<{ Params: { id: string } }>("/api/v1/networks/:id", { preHandler: creatorGuard }, async (request, reply) => {
-    const deleted = networks.deleteByOwner(request.params.id, request.authSession!.userId);
+    const deleted = await networks.deleteByOwner(request.params.id, request.authSession!.userId);
     if (!deleted) {
       return reply.code(404).send({ error: "NOT_FOUND", message: "Network not found." });
     }
-    audits.record({
+    await audits.record({
       actorUserId: request.authSession!.userId,
       action: "network.deleted",
       resourceType: "network",
@@ -323,7 +317,7 @@ export function registerStudioRoutes(
     "/api/v1/networks/:id/export",
     { preHandler: creatorGuard },
     async (request, reply) => {
-      const network = networks.findById(request.params.id);
+      const network = await networks.findById(request.params.id);
       const session = request.authSession!;
       if (!network || (network.ownerUserId !== session.userId && session.role !== "admin")) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Network not found." });
@@ -361,14 +355,14 @@ export function registerStudioRoutes(
   // MCP Integrations (Draft Registration — Discovery/Calls activate Phase 5)
   // ---------------------------------------------------------------------------
   app.get("/api/v1/mcp-integrations", { preHandler: creatorGuard }, async (request) => {
-    return { integrations: mcps.listByOwner(request.authSession!.userId) };
+    return { integrations: await mcps.listByOwner(request.authSession!.userId) };
   });
 
   app.post("/api/v1/mcp-integrations", { preHandler: creatorGuard }, async (request, reply) => {
     const body = McpIntegrationInputSchema.parse(request.body);
     try {
-      const created = mcps.create(request.authSession!.userId, body);
-      audits.record({
+      const created = await mcps.create(request.authSession!.userId, body);
+      await audits.record({
         actorUserId: request.authSession!.userId,
         action: "mcp.registered",
         resourceType: "mcp_integration",
@@ -380,10 +374,31 @@ export function registerStudioRoutes(
       return reply.code(201).send({ integration: created });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
-      if (msg.includes("UNIQUE")) {
+      if (msg.includes("UNIQUE") || msg.includes("duplicate key") || msg.includes("E11000")) {
         return reply.code(409).send({ error: "MCP_EXISTS", message: `MCP integration "${body.name}" already exists.` });
       }
       throw err;
+    }
+  });
+
+  app.post("/api/v1/mcp-integrations/preview-discover", { preHandler: creatorGuard }, async (request, reply) => {
+    const parsed = z.object({ endpointUrl: z.string().trim().url().max(512) }).strict().safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "INVALID_URL", message: "Enter a valid http:// or https:// MCP URL." });
+    }
+    try {
+      const tools = await discoverMcpTools({
+        endpointUrl: parsed.data.endpointUrl,
+        authMode: "none",
+        env,
+        fetchImpl,
+      });
+      return { tools };
+    } catch (err) {
+      return reply.code(502).send({
+        error: "MCP_DISCOVERY_FAILED",
+        message: err instanceof Error ? err.message : "Could not reach MCP endpoint.",
+      });
     }
   });
 
@@ -391,7 +406,7 @@ export function registerStudioRoutes(
     "/api/v1/mcp-integrations/:id/discover",
     { preHandler: creatorGuard },
     async (request, reply) => {
-      const mcp = mcps.findById(request.params.id);
+      const mcp = await mcps.findById(request.params.id);
       if (!mcp || mcp.ownerUserId !== request.authSession!.userId) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "MCP integration not found." });
       }
@@ -409,7 +424,7 @@ export function registerStudioRoutes(
           env,
           fetchImpl,
         });
-        audits.record({
+        await audits.record({
           actorUserId: request.authSession!.userId,
           action: "mcp.tools_discovered",
           resourceType: "mcp_integration",
@@ -432,7 +447,7 @@ export function registerStudioRoutes(
     { preHandler: creatorGuard },
     async (request, reply) => {
       const body = UpdateMcpToolsSchema.parse(request.body);
-      const updated = mcps.updateApprovedTools(request.params.id, request.authSession!.userId, body.approvedTools);
+      const updated = await mcps.updateApprovedTools(request.params.id, request.authSession!.userId, body.approvedTools);
       if (!updated) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "MCP integration not found." });
       }
@@ -444,7 +459,7 @@ export function registerStudioRoutes(
     "/api/v1/mcp-integrations/:id/test-tool",
     { preHandler: creatorGuard },
     async (request, reply) => {
-      const mcp = mcps.findById(request.params.id);
+      const mcp = await mcps.findById(request.params.id);
       if (!mcp || mcp.ownerUserId !== request.authSession!.userId) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "MCP integration not found." });
       }
@@ -470,7 +485,7 @@ export function registerStudioRoutes(
           env,
           fetchImpl,
         });
-        audits.record({
+        await audits.record({
           actorUserId: request.authSession!.userId,
           action: "mcp.tool_called",
           resourceType: "mcp_integration",
@@ -492,7 +507,7 @@ export function registerStudioRoutes(
     "/api/v1/mcp-integrations/:id",
     { preHandler: creatorGuard },
     async (request, reply) => {
-      const ok = mcps.revoke(request.params.id, request.authSession!.userId);
+      const ok = await mcps.revoke(request.params.id, request.authSession!.userId);
       if (!ok) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "MCP integration not found." });
       }
@@ -500,12 +515,9 @@ export function registerStudioRoutes(
     },
   );
 
-  // ---------------------------------------------------------------------------
-  // Admin Network Moderation & Economic Settings
-  // ---------------------------------------------------------------------------
   app.get("/api/v1/admin/networks", { preHandler: adminGuard }, async (request) => {
     const { limit, offset } = PaginationQuerySchema.parse(request.query);
-    return networks.listAll(limit, offset);
+    return await networks.listAll(limit, offset);
   });
 
   app.patch<{ Params: { networkId: string } }>(
@@ -513,11 +525,11 @@ export function registerStudioRoutes(
     { preHandler: adminGuard },
     async (request, reply) => {
       const body = AdminNetworkStatusSchema.parse(request.body);
-      const updated = networks.updateStatusAdmin(request.params.networkId, body.status);
+      const updated = await networks.updateStatusAdmin(request.params.networkId, body.status);
       if (!updated) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Network not found." });
       }
-      audits.record({
+      await audits.record({
         actorUserId: request.authSession!.userId,
         action: "admin.network_status_updated",
         resourceType: "network",
@@ -531,19 +543,19 @@ export function registerStudioRoutes(
   );
 
   app.get("/api/v1/admin/settings", { preHandler: adminGuard }, async () => {
-    return { settings: settings.getAll() };
+    return { settings: await settings.getAll() };
   });
 
   app.patch("/api/v1/admin/settings", { preHandler: adminGuard }, async (request) => {
     const body = AdminPlatformSettingsSchema.parse(request.body);
     const actor = request.authSession!.userId;
     if (body.platformCommissionBps !== undefined) {
-      settings.set("platform_commission_bps", body.platformCommissionBps, actor);
+      await settings.set("platform_commission_bps", body.platformCommissionBps, actor);
     }
     if (body.microcreditsPerUsd !== undefined) {
-      settings.set("microcredits_per_usd", body.microcreditsPerUsd, actor);
+      await settings.set("microcredits_per_usd", body.microcreditsPerUsd, actor);
     }
-    audits.record({
+    await audits.record({
       actorUserId: actor,
       action: "admin.settings_updated",
       resourceType: "platform_settings",
@@ -551,6 +563,6 @@ export function registerStudioRoutes(
       ipAddress: request.ip ?? null,
       metadata: body as Record<string, unknown>,
     });
-    return { settings: settings.getAll() };
+    return { settings: await settings.getAll() };
   });
 }

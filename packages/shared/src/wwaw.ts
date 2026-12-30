@@ -139,23 +139,45 @@ export const HttpUrlSchema = z
     message: "URL must use http:// or https:// scheme.",
   });
 
+export const McpServerLinkSchema = z
+  .object({
+    url: HttpUrlSchema,
+    description: z.string().max(500).nullable().optional(),
+    allowed_tools: z.array(z.string().min(1).max(120)).max(64).optional(),
+    allow_writes: z.boolean().default(false),
+  })
+  .strict();
+export type McpServerLink = z.infer<typeof McpServerLinkSchema>;
+
 export const LinksManifestSchema = z
   .object({
     spec_profile: z.literal(WWAW_SPEC_PROFILE).default(WWAW_SPEC_PROFILE),
     network: z.string().min(1).max(120),
-    peers: z.record(
-      z
-        .string()
-        .min(1)
-        .max(120)
-        .regex(/^[a-zA-Z0-9_-]+$/),
-      z.object({
-        manifest_url: HttpUrlSchema,
-        network_name: z.string().min(1).max(120),
-        description: z.string().max(500).optional(),
-        requires_consent: z.boolean().default(true),
-      }),
-    ),
+    peers: z
+      .record(
+        z
+          .string()
+          .min(1)
+          .max(120)
+          .regex(/^[a-zA-Z0-9_-]+$/),
+        z.object({
+          manifest_url: HttpUrlSchema,
+          network_name: z.string().min(1).max(120),
+          description: z.string().max(500).nullable().optional(),
+          requires_consent: z.boolean().default(true),
+        }),
+      )
+      .default({}),
+    mcp_servers: z
+      .record(
+        z
+          .string()
+          .min(1)
+          .max(120)
+          .regex(/^[a-zA-Z0-9_-]+$/),
+        McpServerLinkSchema,
+      )
+      .optional(),
   })
   .strict();
 export type LinksManifest = z.infer<typeof LinksManifestSchema>;
