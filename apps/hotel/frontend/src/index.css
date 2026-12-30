@@ -1,0 +1,126 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --vs-bg: #0e1319;
+  --vs-surface: #151c25;
+  --vs-surface-elevated: #1c2530;
+  --vs-border: rgba(214, 183, 127, 0.14);
+  --vs-ink: #f4f1ea;
+  --vs-muted: #a6b0bc;
+  --vs-gold: #d6b77f;
+  --vs-sage: #82b3a4;
+  --vs-rose: #d98276;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background-color: var(--vs-bg);
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse 75% 42% at 12% -8%, rgba(130, 179, 164, 0.12), transparent 58%),
+    radial-gradient(ellipse 70% 38% at 90% -4%, rgba(214, 183, 127, 0.1), transparent 58%),
+    var(--vs-bg);
+  color: var(--vs-ink);
+  font-family: "Instrument Sans", system-ui, -apple-system, sans-serif;
+  line-height: 1.5;
+  text-wrap: pretty;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+.font-display {
+  font-family: "Newsreader", Georgia, serif;
+  font-optical-sizing: auto;
+  letter-spacing: -0.018em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.font-mono-tech {
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.vs-card {
+  background: linear-gradient(180deg, rgba(28, 37, 48, 0.9), rgba(21, 28, 37, 0.96));
+  border: 1px solid var(--vs-border);
+  border-radius: 1rem;
+}
+
+.vs-card-hover {
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .vs-card-hover:hover {
+    border-color: rgba(214, 183, 127, 0.4);
+  }
+}
+
+.vs-photo {
+  outline: 1px solid rgba(255, 255, 255, 0.1);
+  outline-offset: -1px;
+}
+
+.vs-input {
+  width: 100%;
+  border-radius: 0.625rem;
+  border: 1px solid rgba(244, 241, 234, 0.14);
+  background: #10161d;
+  color: var(--vs-ink);
+  padding: 0.625rem 0.85rem;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.vs-input::placeholder {
+  color: rgba(166, 176, 188, 0.66);
+}
+
+.vs-input:focus-visible {
+  outline: none;
+  border-color: var(--vs-gold);
+  box-shadow: 0 0 0 3px rgba(214, 183, 127, 0.22);
+}
+
+.vs-btn-press {
+  transition: transform 150ms cubic-bezier(0.32, 0.72, 0, 1), background-color 150ms ease, border-color 150ms ease;
+}
+
+.vs-btn-press:active {
+  transform: scale(0.97);
+}
+
+button:focus-visible,
+a:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--vs-gold);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

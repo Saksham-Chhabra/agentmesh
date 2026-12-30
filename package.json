@@ -6,6 +6,9 @@
   "workspaces": [
     "packages/*",
     "apps/web",
+    "apps/restaurant",
+    "apps/hotel",
+    "apps/veranda-hotel",
     "apps/backend/*"
   ],
   "engines": {
