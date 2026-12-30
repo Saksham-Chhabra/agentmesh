@@ -33,3 +33,7 @@ coverage/
 .DS_Store
 Thumbs.db
 stripe_*
+
+# Generated video media & bundles (keep video source scripts & docs tracked)
+video/out/
+video/public/

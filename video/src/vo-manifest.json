@@ -1,0 +1,178 @@
+[
+  {
+    "id": "vo-01",
+    "speaker": "V3",
+    "startSec": 0.3,
+    "durationSec": 2.064,
+    "file": "audio/vo-01.mp3",
+    "caption": "Your AI agents are trapped."
+  },
+  {
+    "id": "vo-02",
+    "speaker": "V3",
+    "startSec": 3.1,
+    "durationSec": 4.2,
+    "file": "audio/vo-02.mp3",
+    "caption": "Inside one website. One silo."
+  },
+  {
+    "id": "vo-03",
+    "speaker": "V2",
+    "startSec": 7.45,
+    "durationSec": 4.512,
+    "file": "audio/vo-03.mp3",
+    "caption": "Live menus. Open tables. Real reviews."
+  },
+  {
+    "id": "vo-04",
+    "speaker": "V2",
+    "startSec": 12.11,
+    "durationSec": 3.192,
+    "file": "audio/vo-04.mp3",
+    "caption": "Zero way for another site's AI to reach them."
+  },
+  {
+    "id": "vo-05",
+    "speaker": "V1",
+    "startSec": 15.45,
+    "durationSec": 1.872,
+    "file": "audio/vo-05.mp3",
+    "caption": "Until AgentMesh."
+  },
+  {
+    "id": "vo-06",
+    "speaker": "V2",
+    "startSec": 18.4,
+    "durationSec": 3.816,
+    "file": "audio/vo-06.mp3",
+    "caption": "On DineBook, we added one /mcp endpoint."
+  },
+  {
+    "id": "vo-07",
+    "speaker": "V2",
+    "startSec": 23.0,
+    "durationSec": 5.184,
+    "file": "audio/vo-07.mp3",
+    "caption": "Real kitchens. Live prices. Zero static prompts."
+  },
+  {
+    "id": "vo-08",
+    "speaker": "V2",
+    "startSec": 28.4,
+    "durationSec": 3.528,
+    "file": "audio/vo-08.mp3",
+    "caption": "Auto-discovered in Studio. Writes blocked by default."
+  },
+  {
+    "id": "vo-09",
+    "speaker": "V2",
+    "startSec": 33.8,
+    "durationSec": 2.832,
+    "file": "audio/vo-09.mp3",
+    "caption": "Mark it discoverable. Set your price."
+  },
+  {
+    "id": "vo-10",
+    "speaker": "V2",
+    "startSec": 38.0,
+    "durationSec": 3.144,
+    "file": "audio/vo-10.mp3",
+    "caption": "Other sites call it. Nobody steals your prompt."
+  },
+  {
+    "id": "vo-11",
+    "speaker": "V3",
+    "startSec": 42.5,
+    "durationSec": 4.584,
+    "file": "audio/vo-11.mp3",
+    "caption": "We run hotels \u2014 not restaurant databases."
+  },
+  {
+    "id": "vo-12",
+    "speaker": "V3",
+    "startSec": 47.4,
+    "durationSec": 6.312,
+    "file": "audio/vo-12.mp3",
+    "caption": "Attach one link: peer:rest."
+  },
+  {
+    "id": "vo-13",
+    "speaker": "V3",
+    "startSec": 53.86,
+    "durationSec": 5.352,
+    "file": "audio/vo-13.mp3",
+    "caption": "Room numbers & folio IDs stay locked in sly_data."
+  },
+  {
+    "id": "vo-14",
+    "speaker": "V3",
+    "startSec": 59.5,
+    "durationSec": 3.912,
+    "file": "audio/vo-14.mp3",
+    "caption": "Only preferences cross the wire."
+  },
+  {
+    "id": "vo-15",
+    "speaker": "V3",
+    "startSec": 66.4,
+    "durationSec": 2.784,
+    "file": "audio/vo-15.mp3",
+    "caption": "One question from a hotel guest."
+  },
+  {
+    "id": "vo-16",
+    "speaker": "V1",
+    "startSec": 72.0,
+    "durationSec": 8.592,
+    "file": "audio/vo-16.mp3",
+    "caption": "Hosted runtime \u2192 peer:rest \u2192 live /mcp tools."
+  },
+  {
+    "id": "vo-17",
+    "speaker": "V2",
+    "startSec": 80.74,
+    "durationSec": 4.992,
+    "file": "audio/vo-17.mp3",
+    "caption": "Markdown answers. Live prices. Saved in MongoDB."
+  },
+  {
+    "id": "vo-18",
+    "speaker": "V2",
+    "startSec": 85.88,
+    "durationSec": 3.888,
+    "file": "audio/vo-18.mp3",
+    "caption": "One tap turns chat into a confirmed table."
+  },
+  {
+    "id": "vo-19",
+    "speaker": "V1",
+    "startSec": 92.4,
+    "durationSec": 3.96,
+    "file": "audio/vo-19.mp3",
+    "caption": "Not just orchestration. A business engine."
+  },
+  {
+    "id": "vo-20",
+    "speaker": "V1",
+    "startSec": 98.8,
+    "durationSec": 9.576,
+    "file": "audio/vo-20.mp3",
+    "caption": "Cost-plus margin. Automatic creator splits."
+  },
+  {
+    "id": "vo-21",
+    "speaker": "V1",
+    "startSec": 108.53,
+    "durationSec": 8.448,
+    "file": "audio/vo-21.mp3",
+    "caption": "Free \u00b7 Private \u00b7 Paid globally."
+  },
+  {
+    "id": "vo-22",
+    "speaker": "V1",
+    "startSec": 117.13,
+    "durationSec": 3.888,
+    "file": "audio/vo-22.mp3",
+    "caption": "Build once. Link anywhere. Launch on AgentMesh."
+  }
+]
