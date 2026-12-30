@@ -63,7 +63,9 @@ if (mode === "wifi") {
     WEB_APP_URL: `http://${lanIp}:5173`,
     HOSTED_RUNTIME_URL: `http://${lanIp}:4100`,
     CORS_ALLOWED_ORIGINS: `http://localhost:5173,http://127.0.0.1:5173,http://${lanIp}:5173`,
-    VITE_API_BASE_URL: `http://${lanIp}:4000`,
+    // Use Vite's same-origin proxy in dev so SameSite=Lax session cookies work
+    // identically whether opened via http://localhost:5173 or http://<lanIp>:5173.
+    VITE_API_BASE_URL: "",
     VITE_HOSTED_RUNTIME_URL: `http://${lanIp}:4100`,
     COOKIE_SECURE: "false",
   });
