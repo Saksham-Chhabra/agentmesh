@@ -547,7 +547,7 @@ export function BillingView({ user }: { user: PublicUser }) {
                               type="button"
                               disabled={verifyingSessionId === ord.providerSessionId}
                               onClick={() => void confirmOrderSession(ord.providerSessionId!)}
-                              className="btn-secondary min-h-[24px] px-2 text-[11px]"
+                              className="btn-secondary min-h-[24px] px-2 text-xs"
                             >
                               {verifyingSessionId === ord.providerSessionId ? "Checking..." : "Verify"}
                             </button>

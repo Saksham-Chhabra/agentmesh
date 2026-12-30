@@ -18,7 +18,7 @@ export interface PublicUser {
 export interface SystemConfigPayload {
   appMode: "development" | "production";
   auth: {
-    mailMode: "dev_outbox" | "resend" | "disabled";
+    mailMode: "dev_outbox" | "resend" | "smtp" | "disabled";
     devOutboxAvailable: boolean;
     devSeedEnabled: boolean;
     devSeedEmails: string[];
@@ -90,6 +90,7 @@ export interface CreatorPayoutRecord {
 export interface DiscoveredMcpTool {
   name: string;
   description: string;
+  isWriteOperation?: boolean;
   inputSchema: Record<string, unknown>;
 }
 
@@ -150,6 +151,14 @@ export interface NetworkPeerLink {
   requiresConsent: boolean;
 }
 
+export interface NetworkMcpServerLink {
+  alias: string;
+  url: string;
+  description: string;
+  allowedTools: string[];
+  allowWrites: boolean;
+}
+
 export interface NetworkAgentNode {
   name: string;
   description: string;
@@ -185,6 +194,7 @@ export interface NetworkDraftDefinition {
   privateContextPolicy: PrivateContextPolicy;
   slyDataSchema?: Record<string, unknown> | null;
   peers: NetworkPeerLink[];
+  mcpServers?: NetworkMcpServerLink[];
   agents: NetworkAgentNode[];
 }
 
@@ -803,6 +813,11 @@ export const api = {
     }),
   revokeMcpIntegration: (id: string) =>
     request<{ ok: boolean }>(`/api/v1/mcp-integrations/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  previewDiscoverMcpTools: (endpointUrl: string) =>
+    request<{ tools: DiscoveredMcpTool[] }>("/api/v1/mcp-integrations/preview-discover", {
+      method: "POST",
+      body: JSON.stringify({ endpointUrl }),
+    }),
   discoverMcpTools: (id: string) =>
     request<{ tools: DiscoveredMcpTool[] }>(`/api/v1/mcp-integrations/${encodeURIComponent(id)}/discover`, {
       method: "POST",

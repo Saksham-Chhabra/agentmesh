@@ -27,7 +27,9 @@ export function IntegrationsView({
   const [description, setDescription] = useState("");
   const [authMode, setAuthMode] = useState<"none" | "bearer_env" | "oauth" | "custom_header">("none");
   const [authEnvRef, setAuthEnvRef] = useState("");
-  const [toolsText, setToolsText] = useState("");
+  const [selectedTools, setSelectedTools] = useState<string[]>([]);
+  const [previewTools, setPreviewTools] = useState<DiscoveredMcpTool[]>([]);
+  const [previewBusy, setPreviewBusy] = useState(false);
   const [requiresWriteConfirm, setRequiresWriteConfirm] = useState(true);
   const [consented, setConsented] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -69,10 +71,7 @@ export function IntegrationsView({
         description: description.trim(),
         authMode,
         authEnvRef: authMode === "bearer_env" && authEnvRef.trim() ? authEnvRef.trim().toUpperCase() : null,
-        approvedTools: toolsText
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean),
+        approvedTools: selectedTools,
         requiresWriteConfirmation: requiresWriteConfirm,
         userConsented: consented,
       });
@@ -81,7 +80,8 @@ export function IntegrationsView({
       setEndpointUrl("https://");
       setDescription("");
       setAuthEnvRef("");
-      setToolsText("");
+      setSelectedTools([]);
+      setPreviewTools([]);
       setShowForm(false);
       await loadMcps();
     } catch (err) {
@@ -250,15 +250,63 @@ export function IntegrationsView({
                 />
               </label>
             )}
-            <label className="space-y-1 sm:col-span-2">
-              <span className="text-[12px] text-[#8b93a1]">Approved tools (comma-separated)</span>
-              <input
-                value={toolsText}
-                onChange={(e) => setToolsText(e.target.value)}
-                placeholder="list_issues, get_repo"
-                className="field-input font-mono"
-              />
-            </label>
+            <div className="space-y-2 sm:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[12px] text-[#8b93a1]">
+                  Tools are discovered directly from <code className="font-mono text-[#b4bac4]">/mcp</code> (<code className="font-mono">tools/list</code>) — leave unchecked to auto-allow all read-only tools.
+                </span>
+                <button
+                  type="button"
+                  disabled={previewBusy || !endpointUrl.trim()}
+                  onClick={async () => {
+                    setPreviewBusy(true);
+                    try {
+                      const res = await api.previewDiscoverMcpTools(endpointUrl.trim());
+                      setPreviewTools(res.tools);
+                      setSelectedTools(res.tools.filter((t) => !t.isWriteOperation).map((t) => t.name));
+                      onToast("ok", `Discovered ${res.tools.length} tool(s) from /mcp.`);
+                    } catch (err) {
+                      onToast("error", err instanceof ApiError ? err.message : "Could not discover tools from /mcp.");
+                    } finally {
+                      setPreviewBusy(false);
+                    }
+                  }}
+                  className="btn-secondary min-h-[30px] px-3 text-xs"
+                >
+                  {previewBusy ? "Discovering…" : "Discover from /mcp"}
+                </button>
+              </div>
+              {previewTools.length > 0 && (
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {previewTools.map((tool) => {
+                    const checked = selectedTools.includes(tool.name);
+                    return (
+                      <label key={tool.name} className="flex cursor-pointer items-start gap-2 rounded-lg bg-[#0e1013] px-2.5 py-2 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setSelectedTools((prev) =>
+                              checked ? prev.filter((t) => t !== tool.name) : [...prev, tool.name],
+                            )
+                          }
+                          className="mt-0.5 h-3.5 w-3.5 accent-[#5cd68d]"
+                        />
+                        <div>
+                          <div className="font-mono text-[#f1f3f5]">
+                            {tool.name}{" "}
+                            {tool.isWriteOperation && (
+                              <span className="rounded bg-[#d8a75c]/15 px-1.5 py-0.5 text-xs text-[#d8a75c]">Write op</span>
+                            )}
+                          </div>
+                          {tool.description && <div className="text-xs text-[#8b93a1]">{tool.description}</div>}
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
             <div className="flex flex-wrap gap-5 sm:col-span-2">
               <label className="flex cursor-pointer items-center gap-2 text-[12px] text-[#b4bac4]">
                 <input

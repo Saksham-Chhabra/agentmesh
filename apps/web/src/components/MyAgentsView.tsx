@@ -679,9 +679,9 @@ export function MyAgentsView({
                       >
                         <div className="flex items-center justify-between gap-2 font-mono text-[12px]">
                           <span className="font-semibold">v{v.version}</span>
-                          <span className="text-[11px] text-[#5cd68d]">{priceLabel}</span>
+                          <span className="text-xs text-[#5cd68d]">{priceLabel}</span>
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[#8b93a1]">
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-[#8b93a1]">
                           {snap && <span>{snap.visibility}</span>}
                           {snap && <span>·</span>}
                           <span>{v.publishedAt ? new Date(v.publishedAt).toLocaleDateString() : "draft"}</span>
@@ -696,53 +696,53 @@ export function MyAgentsView({
                       {selectedVer.snapshot && (
                         <div className="grid gap-2.5 rounded-lg bg-[#0e1013] p-4 sm:grid-cols-2">
                           <div>
-                            <div className="text-[11px] text-[#8b93a1]">Pricing at publish</div>
+                            <div className="text-xs text-[#8b93a1]">Pricing at publish</div>
                             <div className="mt-0.5 font-mono text-[12.5px] text-[#f1f3f5]">
                               {selectedVer.snapshot.pricingMode} ·{" "}
                               {selectedVer.snapshot.pricingMode === "free_local"
                                 ? "Free (BYOK)"
                                 : `${formatCredits(selectedVer.snapshot.priceMicrocredits)} MESH`}
                             </div>
-                            <div className="text-[11px] text-[#8b93a1]">
+                            <div className="text-xs text-[#8b93a1]">
                               {selectedVer.snapshot.priceMicrocredits.toLocaleString()} microcredits
                             </div>
                           </div>
                           <div>
-                            <div className="text-[11px] text-[#8b93a1]">Visibility &amp; model</div>
+                            <div className="text-xs text-[#8b93a1]">Visibility &amp; model</div>
                             <div className="mt-0.5 font-mono text-[12.5px] text-[#f1f3f5]">
                               {selectedVer.snapshot.visibility} · {selectedVer.snapshot.modelTier}
                             </div>
-                            <div className="text-[11px] text-[#8b93a1]">
+                            <div className="text-xs text-[#8b93a1]">
                               front: {selectedVer.snapshot.frontAgent} ({selectedVer.snapshot.agentCount} agent
                               {selectedVer.snapshot.agentCount === 1 ? "" : "s"})
                             </div>
                           </div>
                           <div>
-                            <div className="text-[11px] text-[#8b93a1]">Execution limits</div>
+                            <div className="text-xs text-[#8b93a1]">Execution limits</div>
                             <div className="mt-0.5 font-mono text-[12px] text-[#b4bac4]">
                               {selectedVer.snapshot.maxSteps} steps · depth {selectedVer.snapshot.maxDelegationDepth} ·{" "}
                               {selectedVer.snapshot.maxExecutionSeconds}s · {selectedVer.snapshot.maxTokens} tok
                             </div>
                           </div>
                           <div>
-                            <div className="text-[11px] text-[#8b93a1]">Published &amp; integrity</div>
+                            <div className="text-xs text-[#8b93a1]">Published &amp; integrity</div>
                             <div className="mt-0.5 text-[12px] text-[#b4bac4]">
                               {selectedVer.publishedAt
                                 ? new Date(selectedVer.publishedAt).toLocaleString()
                                 : "—"}
                             </div>
-                            <div className="font-mono text-[11px] text-[#8b93a1]">
+                            <div className="font-mono text-xs text-[#8b93a1]">
                               sha256: {selectedVer.checksumSha256.slice(0, 14)}…
                             </div>
                           </div>
                           {selectedVer.snapshot.activePlans.length > 0 && (
                             <div className="border-t border-white/[0.06] pt-2.5 sm:col-span-2">
-                              <div className="mb-1 text-[11px] text-[#8b93a1]">Active pricing plans</div>
+                              <div className="mb-1 text-xs text-[#8b93a1]">Active pricing plans</div>
                               <div className="flex flex-wrap gap-1.5">
                                 {selectedVer.snapshot.activePlans.map((p, idx) => (
                                   <span
                                     key={`${p.name}-${idx}`}
-                                    className="rounded bg-[#171a20] px-2 py-0.5 font-mono text-[11px] text-[#b4bac4]"
+                                    className="rounded bg-[#171a20] px-2 py-0.5 font-mono text-xs text-[#b4bac4]"
                                   >
                                     {p.name} · {p.billingMode} · {formatCredits(p.basePriceMicrocredits)} MESH
                                   </span>
@@ -938,7 +938,7 @@ export function MyAgentsView({
                           <div className="flex items-center gap-2">
                             <span className="font-medium text-[#f1f3f5]">{p.name}</span>
                             {p.isActive === false && (
-                              <span className="rounded bg-[#171a20] px-1.5 py-0.5 font-mono text-[11px] text-[#8b93a1]">
+                              <span className="rounded bg-[#171a20] px-1.5 py-0.5 font-mono text-xs text-[#8b93a1]">
                                 inactive
                               </span>
                             )}

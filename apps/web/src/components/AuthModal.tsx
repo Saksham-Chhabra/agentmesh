@@ -328,13 +328,13 @@ export function AuthModal({
                     key={seedEmail}
                     type="button"
                     onClick={() => setEmail(seedEmail)}
-                    className="rounded bg-[#171a20] px-2 py-1 font-mono text-[11px] text-[#b4bac4] hover:text-[#f1f3f5]"
+                    className="rounded bg-[#171a20] px-2 py-1 font-mono text-xs text-[#b4bac4] hover:text-[#f1f3f5]"
                   >
                     {seedEmail.split("@")[0]}
                   </button>
                 ))}
               </div>
-              <p className="mt-1.5 text-[11px] text-[#8b93a1]">
+              <p className="mt-1.5 text-xs text-[#8b93a1]">
                 Uses backend <code className="font-mono">DEV_SEED_PASSWORD</code>. Hard-disabled in production.
               </p>
             </div>

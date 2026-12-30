@@ -167,7 +167,7 @@ export function HowItWorksInfographic() {
           }`}
         >
           <div className="space-y-2">
-            <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#f4be2a]">
+            <div className="font-mono text-xs font-semibold uppercase tracking-[0.08em] text-[#f4be2a]">
               Animated Flow · 4 Steps
             </div>
             <h2 className="font-editorial text-[clamp(2.2rem,4.2vw,3.6rem)] font-bold uppercase leading-[0.98] text-[#f1f3f5]">
@@ -239,7 +239,7 @@ export function HowItWorksInfographic() {
                       />
                     </div>
                     <div
-                      className="mt-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-[#b4bac4] transition-opacity duration-300"
+                      className="mt-1.5 font-mono text-xs font-semibold uppercase tracking-[0.08em] text-[#b4bac4] transition-opacity duration-300"
                       style={{ opacity: inView ? 1 : 0, transitionDelay: `${labelDelay}ms` }}
                     >
                       {step.statLabel}

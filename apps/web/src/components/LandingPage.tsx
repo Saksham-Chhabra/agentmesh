@@ -239,7 +239,7 @@ export function LandingPage({
                 {motionPaused ? <Play className="h-3.5 w-3.5 translate-x-[0.5px]" /> : <Pause className="h-3.5 w-3.5" />}
               </button>
             )}
-            <span className="hidden items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.06em] text-[#b4bac4] sm:inline-flex">
+            <span className="hidden items-center gap-1.5 font-mono text-xs uppercase tracking-[0.08em] text-[#b4bac4] sm:inline-flex">
               <span className={`h-1.5 w-1.5 rounded-full ${health?.status === "ok" ? "bg-[#5cd68d]" : "bg-[#d8a75c]"}`} />
               {health?.status === "ok" ? "Online" : "Local"}
             </span>
@@ -343,7 +343,7 @@ export function LandingPage({
                 <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#0b0c0e]/10 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:translate-y-0.5 group-hover:rotate-[-12deg] group-focus-visible:translate-x-0.5 group-focus-visible:translate-y-0.5">
                   <ArrowDownRight className="h-5 w-5" />
                 </span>
-                <span className="text-[13px] font-bold leading-tight uppercase tracking-[0.04em]">
+                <span className="text-[13px] font-bold leading-tight uppercase tracking-[0.08em]">
                   Launch
                   <br />
                   Studio
@@ -372,7 +372,7 @@ export function LandingPage({
             </div>
 
             <p
-              className="animate-trace-line ml-auto hidden max-w-[188px] shrink-0 text-[11px] font-medium uppercase leading-relaxed tracking-[0.07em] text-[#b4bac4] xl:block"
+              className="animate-trace-line ml-auto hidden max-w-[188px] shrink-0 text-xs font-medium uppercase leading-relaxed tracking-[0.08em] text-[#b4bac4] xl:block"
               style={{ animationDelay: "460ms" }}
             >
               Portable Neuro SAN agents run free in browser or metered via hosted API.
@@ -397,7 +397,7 @@ export function LandingPage({
               {/* Left Block: Muted Slate-Teal Panel (#5d9fb2) */}
               <div className="relative flex min-w-0 flex-col justify-between bg-[#5d9fb2] p-6 text-[#081218] sm:p-8 lg:col-span-5">
                 <div className="flex flex-wrap items-start justify-between gap-2.5">
-                  <span className="rounded-full bg-[#081218]/12 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-[0.06em]">
+                  <span className="rounded-full bg-[#081218]/12 px-3 py-1 font-mono text-xs font-semibold uppercase tracking-[0.08em]">
                     Open Spec · CORS *
                   </span>
                   <button
@@ -405,7 +405,7 @@ export function LandingPage({
                     onClick={() => void copyText(manifestUrl, "url")}
                     data-tooltip="Copy manifest URL"
                     style={{ cursor: "copy" }}
-                    className="chip-press inline-flex items-center gap-1.5 rounded-full bg-[#081218] px-3 py-1.5 text-[11px] font-semibold text-[#f1f3f5] transition-opacity hover:opacity-90"
+                    className="chip-press inline-flex items-center gap-1.5 rounded-full bg-[#081218] px-3 py-1.5 text-xs font-semibold text-[#f1f3f5] transition-opacity hover:opacity-90"
                   >
                     {copiedUrl ? (
                       <Check className="animate-check-pop h-3.5 w-3.5 text-[#5cd68d]" />
@@ -417,7 +417,7 @@ export function LandingPage({
                 </div>
 
                 <div className="my-6 space-y-2.5">
-                  <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-[#051016]">
+                  <div className="font-mono text-xs font-semibold uppercase tracking-[0.08em] text-[#051016]">
                     Live Discovery Endpoint
                   </div>
                   <div className="max-w-full overflow-x-auto whitespace-nowrap rounded-xl bg-[#081218]/12 p-3.5 font-mono text-[12px] font-semibold text-[#051016]">
@@ -492,7 +492,7 @@ export function LandingPage({
                       </button>
                     ))}
                   </div>
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-[#fff]/90">
+                  <span className="font-mono text-xs font-semibold uppercase tracking-[0.08em] text-[#fff]/90">
                     front_man → tools
                   </span>
                 </div>
@@ -627,7 +627,7 @@ export function LandingPage({
                   )}
                 </div>
 
-                <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-white/90">
+                <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-white/90">
                   <span>Zero Key Leaks · Caller Router Wins</span>
                   <span className="font-mono">HOCON → JSON</span>
                 </div>
@@ -639,7 +639,7 @@ export function LandingPage({
 
         {/* STARK MONOCHROME PROTOCOL STRIP */}
         <section className="border-y border-white/[0.08] py-7">
-          <div className="mx-auto flex max-w-[1260px] flex-wrap items-center justify-between gap-x-8 gap-y-4 px-5 text-[15px] font-semibold uppercase tracking-[0.14em] text-[#8b93a1] lg:px-8">
+          <div className="mx-auto flex max-w-[1260px] flex-wrap items-center justify-between gap-x-8 gap-y-4 px-5 text-[15px] font-semibold uppercase tracking-[0.08em] text-[#8b93a1] lg:px-8">
             <span>WWAW MVP 0.3</span>
             <span>Neuro SAN</span>
             <span>MCP JSON-RPC</span>
@@ -656,7 +656,7 @@ export function LandingPage({
             strokeWidth={2.4}
           />
           <div className="relative z-10 mx-auto max-w-[820px] space-y-5">
-            <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8b93a1]">
+            <div className="font-mono text-xs font-semibold uppercase tracking-[0.08em] text-[#8b93a1]">
               Why AgentMesh
             </div>
             <h2 className="text-[clamp(1.9rem,4vw,3.3rem)] font-medium leading-[1.12] tracking-[-0.025em] text-[#f1f3f5]">
@@ -678,7 +678,7 @@ export function LandingPage({
                   statsView.inView ? "scale-100 opacity-100" : "scale-95 opacity-0"
                 }`}
               >
-                <span className="font-mono text-[11px] uppercase tracking-[0.1em] text-[#8db3d1]">
+                <span className="font-mono text-xs uppercase tracking-[0.1em] text-[#8db3d1]">
                   Microcredits
                 </span>
                 <svg
@@ -736,13 +736,13 @@ export function LandingPage({
         {/* 3-COLUMN CAPABILITIES BENTO (Reference Signature Middle Highlight Card!) */}
         <section ref={bentoView.ref} className="mx-auto max-w-[1260px] px-5 pb-20 lg:px-8 lg:pb-28">
           <div className="mb-6 flex items-center justify-between">
-            <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8b93a1]">
+            <span className="font-mono text-xs font-semibold uppercase tracking-[0.08em] text-[#8b93a1]">
               Capabilities
             </span>
             <button
               type="button"
               onClick={onExploreMarketplace}
-              className="inline-flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.08em] text-[#b4bac4] hover:text-[#f1f3f5]"
+              className="inline-flex items-center gap-1 font-mono text-xs uppercase tracking-[0.08em] text-[#b4bac4] hover:text-[#f1f3f5]"
             >
               View marketplace <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
@@ -834,7 +834,7 @@ export function LandingPage({
           <div className="mx-auto max-w-[1260px] space-y-6 px-5 lg:px-8">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
-                <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8b93a1]">
+                <div className="font-mono text-xs font-semibold uppercase tracking-[0.08em] text-[#8b93a1]">
                   Integrate in minutes
                 </div>
                 <h2 className="mt-1.5 text-[28px] font-semibold tracking-[-0.02em] text-[#f1f3f5]">
@@ -906,7 +906,7 @@ export function LandingPage({
               <button
                 type="button"
                 onClick={onLaunchStudio}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#f4be2a] px-6 text-[13px] font-bold uppercase tracking-[0.04em] text-[#08090b] transition-transform hover:scale-[1.02]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#f4be2a] px-6 text-[13px] font-bold uppercase tracking-[0.08em] text-[#08090b] transition-transform hover:scale-[1.02]"
               >
                 Launch Studio <ArrowRight className="h-4 w-4" />
               </button>

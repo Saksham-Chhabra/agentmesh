@@ -161,11 +161,11 @@ export function SessionsPanel({
           <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[12px] text-[#b4bac4]">
             <span>{user.email}</span>
             {user.emailVerifiedAt ? (
-              <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[#5cd68d]" style={{ backgroundColor: "rgba(92,214,141,0.1)" }}>
+              <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-[#5cd68d]" style={{ backgroundColor: "rgba(92,214,141,0.1)" }}>
                 <CheckCircle2 className="h-3 w-3" /> verified
               </span>
             ) : (
-              <span className="rounded px-1.5 py-0.5 text-[11px] text-[#d8a75c]" style={{ backgroundColor: "rgba(216,167,92,0.12)" }}>
+              <span className="rounded px-1.5 py-0.5 text-xs text-[#d8a75c]" style={{ backgroundColor: "rgba(216,167,92,0.12)" }}>
                 unverified
               </span>
             )}
@@ -360,7 +360,7 @@ export function SessionsPanel({
             <div className="flex items-center gap-2 text-[14px] font-semibold text-[#f1f3f5]">
               <Mail className="h-4 w-4 text-[#d8a75c]" />
               Dev Mail Outbox
-              <span className="rounded px-1.5 py-0.5 font-mono text-[11px] text-[#d8a75c]" style={{ backgroundColor: "rgba(216,167,92,0.12)" }}>
+              <span className="rounded px-1.5 py-0.5 font-mono text-xs text-[#d8a75c]" style={{ backgroundColor: "rgba(216,167,92,0.12)" }}>
                 dev only
               </span>
             </div>

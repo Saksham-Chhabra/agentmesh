@@ -714,7 +714,7 @@ export function App() {
             >
               <Search className="h-3.5 w-3.5" />
               Jump…
-              <kbd className="rounded bg-[#0b0c0e] px-1.5 font-mono text-[11px] text-[#8b93a1]">⌘K</kbd>
+              <kbd className="rounded bg-[#0b0c0e] px-1.5 font-mono text-xs text-[#8b93a1]">⌘K</kbd>
             </button>
             <span className="inline-flex items-center gap-2 font-mono text-[12px] text-[#b4bac4]">
               <span className={`h-1.5 w-1.5 rounded-full ${health?.status === "ok" ? "bg-[#5cd68d]" : "bg-[#e27d7d]"}`} />

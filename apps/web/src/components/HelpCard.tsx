@@ -159,14 +159,14 @@ export function HelpCard({
             <div className="flex items-start justify-between gap-2">
               <div className="text-[13px] font-semibold leading-snug text-[#f1f3f5]">{title}</div>
               {badge && (
-                <span className="shrink-0 rounded bg-[#1d2128] px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.04em] text-[#8db3d1]">
+                <span className="shrink-0 rounded bg-[#1d2128] px-1.5 py-0.5 font-mono text-xs font-medium uppercase tracking-[0.08em] text-[#8db3d1]">
                   {badge}
                 </span>
               )}
             </div>
             <p className="mt-1.5 text-[12px] leading-relaxed text-[#b4bac4]">{body}</p>
             {example && (
-              <code className="mt-2.5 block overflow-x-auto rounded-md bg-[#0b0c0e] px-2.5 py-1.5 font-mono text-[11px] text-[#e7c489]">
+              <code className="mt-2.5 block overflow-x-auto rounded-md bg-[#0b0c0e] px-2.5 py-1.5 font-mono text-xs text-[#e7c489]">
                 {example}
               </code>
             )}

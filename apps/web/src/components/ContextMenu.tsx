@@ -138,7 +138,7 @@ export function ContextMenu({
               {item.icon && <span className="opacity-80">{item.icon}</span>}
               <span>{item.label}</span>
             </span>
-            {item.hint && <span className="font-mono text-[11px] text-[#8b93a1]">{item.hint}</span>}
+            {item.hint && <span className="font-mono text-xs text-[#8b93a1]">{item.hint}</span>}
           </button>
         </div>
       ))}

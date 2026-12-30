@@ -98,7 +98,7 @@ export function CommandPalette({
             placeholder="Jump to a view, network, or action…"
             className="h-12 w-full bg-transparent text-[14px] text-[#f1f3f5] placeholder:text-[#6d7584] focus:outline-none"
           />
-          <kbd className="rounded bg-[#0b0c0e] px-1.5 py-0.5 font-mono text-[11px] text-[#8b93a1]">Esc</kbd>
+          <kbd className="rounded bg-[#0b0c0e] px-1.5 py-0.5 font-mono text-xs text-[#8b93a1]">Esc</kbd>
         </div>
 
         <div className="max-h-[320px] overflow-auto p-1.5">

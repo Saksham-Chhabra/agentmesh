@@ -106,7 +106,7 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
       className="overflow-hidden rounded-lg bg-[#0b0c0e]"
       style={{ boxShadow: "0 0 0 1px rgba(255,255,255,0.08)" }}
     >
-      <div className="flex items-center justify-between border-b border-white/[0.06] bg-[#121418] px-3.5 py-1.5 text-[11px]">
+      <div className="flex items-center justify-between border-b border-white/[0.06] bg-[#121418] px-3.5 py-1.5 text-xs">
         <span className="font-mono text-[#8b93a1]">{lang || "text"}</span>
         <button
           type="button"
