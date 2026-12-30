@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import nodemailer, { type Transporter } from "nodemailer";
 import type { AppConfig } from "../config.js";
 
 export interface OutgoingEmail {
@@ -35,16 +36,55 @@ export interface MailService {
   listDevOutbox(): DevOutboxMessage[];
 }
 
+export type SmtpTransporterLike = Pick<Transporter, "sendMail">;
+
 export function createMailService(
   config: AppConfig,
   fetchImpl: typeof fetch = fetch,
+  smtpTransporter?: SmtpTransporterLike,
 ): MailService {
   const devOutbox: DevOutboxMessage[] = [];
+  let cachedTransporter: SmtpTransporterLike | null = smtpTransporter ?? null;
+
+  function getSmtpTransporter(): SmtpTransporterLike {
+    if (cachedTransporter) return cachedTransporter;
+    if (!config.smtpHost || !config.smtpUser || !config.smtpPass) {
+      throw new MailUnavailableError(
+        "SMTP is not fully configured (set SMTP_HOST, SMTP_USER, and SMTP_PASS).",
+      );
+    }
+    cachedTransporter = nodemailer.createTransport({
+      host: config.smtpHost,
+      port: config.smtpPort,
+      secure: config.smtpSecure,
+      auth: {
+        user: config.smtpUser,
+        pass: config.smtpPass,
+      },
+    });
+    return cachedTransporter;
+  }
 
   return {
     mode: config.mailProvider,
 
     async send(msg) {
+      if (config.mailProvider === "smtp") {
+        const transporter = getSmtpTransporter();
+        const info = await transporter.sendMail({
+          from: config.mailFrom,
+          to: msg.to,
+          subject: msg.subject,
+          text: msg.text,
+          html: msg.html,
+        });
+        return {
+          delivered: true,
+          mode: "smtp",
+          messageId: typeof info.messageId === "string" ? info.messageId : undefined,
+        };
+      }
+
       if (config.mailProvider === "resend") {
         if (!config.resendApiKey) {
           throw new MailUnavailableError("RESEND_API_KEY is not configured.");

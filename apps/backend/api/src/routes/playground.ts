@@ -53,7 +53,7 @@ export function registerPlaygroundRoutes(
   app.get("/api/v1/playground/threads", { preHandler: deps.requireAuth }, async (request) => {
     const q = request.query as { limit?: string };
     const limit = q.limit ? Number(q.limit) : 100;
-    const threads = repo.listThreadsByUser(
+    const threads = await repo.listThreadsByUser(
       request.authSession!.userId,
       Number.isFinite(limit) ? limit : 100,
     );
@@ -64,7 +64,7 @@ export function registerPlaygroundRoutes(
     "/api/v1/playground/threads/:id",
     { preHandler: deps.requireAuth },
     async (request, reply) => {
-      const thread = repo.getThreadWithMessages(request.authSession!.userId, request.params.id);
+      const thread = await repo.getThreadWithMessages(request.authSession!.userId, request.params.id);
       if (!thread) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Chat thread not found." });
       }
@@ -75,7 +75,7 @@ export function registerPlaygroundRoutes(
   app.post("/api/v1/playground/turns", { preHandler: deps.requireAuth }, async (request, reply) => {
     const body = SaveTurnSchema.parse(request.body);
     try {
-      const thread = repo.appendTurn(request.authSession!.userId, body);
+      const thread = await repo.appendTurn(request.authSession!.userId, body);
       return reply.code(201).send({ thread });
     } catch (err) {
       if (err instanceof Error && err.message === "THREAD_FORBIDDEN") {
@@ -89,7 +89,7 @@ export function registerPlaygroundRoutes(
     "/api/v1/playground/threads/:id",
     { preHandler: deps.requireAuth },
     async (request, reply) => {
-      const deleted = repo.deleteThread(request.authSession!.userId, request.params.id);
+      const deleted = await repo.deleteThread(request.authSession!.userId, request.params.id);
       if (!deleted) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Chat thread not found." });
       }
@@ -98,7 +98,7 @@ export function registerPlaygroundRoutes(
   );
 
   app.delete("/api/v1/playground/threads", { preHandler: deps.requireAuth }, async (request) => {
-    const deletedCount = repo.clearAllByUser(request.authSession!.userId);
+    const deletedCount = await repo.clearAllByUser(request.authSession!.userId);
     return { ok: true, deletedCount };
   });
 

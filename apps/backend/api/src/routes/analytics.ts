@@ -15,10 +15,10 @@ export function registerAnalyticsRoutes(
   const adminGuard = [deps.requireAuth, deps.requireRole(["admin"])];
 
   app.get("/api/v1/developer/analytics", { preHandler: creatorGuard }, async (request) => {
-    return analytics.getDeveloperAnalytics(request.authSession!.userId);
+    return await analytics.getDeveloperAnalytics(request.authSession!.userId);
   });
 
   app.get("/api/v1/admin/overview", { preHandler: adminGuard }, async () => {
-    return analytics.getAdminOverview();
+    return await analytics.getAdminOverview();
   });
 }

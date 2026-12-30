@@ -12,14 +12,34 @@ export interface ApiKeyMetadata {
   createdAt: string;
 }
 
+interface ApiKeyDoc {
+  _id: string;
+  user_id: string;
+  label: string;
+  key_prefix: string;
+  key_hash: string;
+  scopes: string[];
+  last_used_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+}
+
+interface UserMinimalDoc {
+  _id: string;
+  email: string;
+  display_name: string;
+  role: UserRole;
+  is_active: boolean;
+}
+
 export class ApiKeyRepository {
   constructor(private readonly db: AgentMeshDatabase) {}
 
-  public create(input: {
+  public async create(input: {
     userId: string;
     label: string;
     scopes?: string[];
-  }): { apiKey: ApiKeyMetadata; rawKey: string } {
+  }): Promise<{ apiKey: ApiKeyMetadata; rawKey: string }> {
     const id = crypto.randomUUID();
     const rawKey = `am_live_${crypto.randomBytes(24).toString("base64url")}`;
     const keyPrefix = rawKey.slice(0, 14);
@@ -27,12 +47,21 @@ export class ApiKeyRepository {
     const scopes = input.scopes ?? ["execute", "read"];
     const now = new Date().toISOString();
 
-    this.db.raw
-      .prepare(
-        `INSERT INTO user_api_keys (id, user_id, label, key_prefix, key_hash, scopes_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(id, input.userId, input.label, keyPrefix, keyHash, JSON.stringify(scopes), now);
+    const col = await this.db.col<ApiKeyDoc>("user_api_keys");
+    await col.insertOne(
+      {
+        _id: id,
+        user_id: input.userId,
+        label: input.label,
+        key_prefix: keyPrefix,
+        key_hash: keyHash,
+        scopes,
+        last_used_at: null,
+        revoked_at: null,
+        created_at: now,
+      },
+      { session: this.db.session() },
+    );
 
     return {
       rawKey,
@@ -48,81 +77,62 @@ export class ApiKeyRepository {
     };
   }
 
-  public listByUser(userId: string): ApiKeyMetadata[] {
-    const rows = this.db.raw
-      .prepare(
-        `SELECT id, label, key_prefix, scopes_json, last_used_at, revoked_at, created_at
-         FROM user_api_keys
-         WHERE user_id = ?
-         ORDER BY created_at DESC`,
-      )
-      .all<{
-        id: string;
-        label: string;
-        key_prefix: string;
-        scopes_json: string;
-        last_used_at: string | null;
-        revoked_at: string | null;
-        created_at: string;
-      }>(userId);
-    return rows.map((r) => ({
-      id: r.id,
-      label: r.label,
-      keyPrefix: r.key_prefix,
-      scopes: JSON.parse(r.scopes_json) as string[],
-      lastUsedAt: r.last_used_at,
-      revokedAt: r.revoked_at,
-      createdAt: r.created_at,
+  public async listByUser(userId: string): Promise<ApiKeyMetadata[]> {
+    const col = await this.db.col<ApiKeyDoc>("user_api_keys");
+    const docs = await col
+      .find({ user_id: userId }, { session: this.db.session() })
+      .sort({ created_at: -1 })
+      .toArray();
+    return docs.map((d) => ({
+      id: d._id,
+      label: d.label,
+      keyPrefix: d.key_prefix,
+      scopes: d.scopes ?? [],
+      lastUsedAt: d.last_used_at,
+      revokedAt: d.revoked_at,
+      createdAt: d.created_at,
     }));
   }
 
-  public revoke(id: string, userId: string): boolean {
-    const now = new Date().toISOString();
-    const res = this.db.raw
-      .prepare("UPDATE user_api_keys SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL")
-      .run(now, id, userId);
-    return Number(res.changes) > 0;
+  public async revoke(id: string, userId: string): Promise<boolean> {
+    const col = await this.db.col<ApiKeyDoc>("user_api_keys");
+    const res = await col.updateOne(
+      { _id: id, user_id: userId, revoked_at: null },
+      { $set: { revoked_at: new Date().toISOString() } },
+      { session: this.db.session() },
+    );
+    return res.modifiedCount > 0;
   }
 
-  public findActiveByHash(keyHash: string): {
+  public async findActiveByHash(keyHash: string): Promise<{
     apiKeyId: string;
     userId: string;
     email: string;
     displayName: string;
     role: UserRole;
     scopes: string[];
-  } | null {
-    const row = this.db.raw
-      .prepare(
-        `SELECT k.id AS api_key_id, k.user_id, k.scopes_json, k.revoked_at,
-                u.email, u.display_name, u.role, u.is_active
-         FROM user_api_keys k
-         INNER JOIN users u ON u.id = k.user_id
-         WHERE k.key_hash = ?`,
-      )
-      .get<{
-        api_key_id: string;
-        user_id: string;
-        scopes_json: string;
-        revoked_at: string | null;
-        email: string;
-        display_name: string;
-        role: UserRole;
-        is_active: number;
-      }>(keyHash);
-    if (!row || row.revoked_at !== null || row.is_active !== 1) return null;
+  } | null> {
+    const keysCol = await this.db.col<ApiKeyDoc>("user_api_keys");
+    const key = await keysCol.findOne({ key_hash: keyHash }, { session: this.db.session() });
+    if (!key || key.revoked_at !== null) return null;
 
-    this.db.raw
-      .prepare("UPDATE user_api_keys SET last_used_at = ? WHERE id = ?")
-      .run(new Date().toISOString(), row.api_key_id);
+    const usersCol = await this.db.col<UserMinimalDoc>("users");
+    const user = await usersCol.findOne({ _id: key.user_id }, { session: this.db.session() });
+    if (!user || !user.is_active) return null;
+
+    await keysCol.updateOne(
+      { _id: key._id },
+      { $set: { last_used_at: new Date().toISOString() } },
+      { session: this.db.session() },
+    );
 
     return {
-      apiKeyId: row.api_key_id,
-      userId: row.user_id,
-      email: row.email,
-      displayName: row.display_name,
-      role: row.role,
-      scopes: JSON.parse(row.scopes_json) as string[],
+      apiKeyId: key._id,
+      userId: user._id,
+      email: user.email,
+      displayName: user.display_name,
+      role: user.role,
+      scopes: key.scopes ?? [],
     };
   }
 }

@@ -20,17 +20,17 @@ export function registerApiKeyRoutes(
   const audits = new AuditRepository(deps.db);
 
   app.get("/api/v1/auth/api-keys", { preHandler: deps.requireAuth }, async (request) => {
-    return { apiKeys: keys.listByUser(request.authSession!.userId) };
+    return { apiKeys: await keys.listByUser(request.authSession!.userId) };
   });
 
   app.post("/api/v1/auth/api-keys", { preHandler: deps.requireAuth }, async (request, reply) => {
     const body = CreateApiKeySchema.parse(request.body);
-    const { apiKey, rawKey } = keys.create({
+    const { apiKey, rawKey } = await keys.create({
       userId: request.authSession!.userId,
       label: body.label,
       scopes: body.scopes,
     });
-    audits.record({
+    await audits.record({
       actorUserId: request.authSession!.userId,
       action: "auth.api_key_created",
       resourceType: "api_key",
@@ -47,11 +47,11 @@ export function registerApiKeyRoutes(
     "/api/v1/auth/api-keys/:id",
     { preHandler: deps.requireAuth },
     async (request, reply) => {
-      const ok = keys.revoke(request.params.id, request.authSession!.userId);
+      const ok = await keys.revoke(request.params.id, request.authSession!.userId);
       if (!ok) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Active API key not found." });
       }
-      audits.record({
+      await audits.record({
         actorUserId: request.authSession!.userId,
         action: "auth.api_key_revoked",
         resourceType: "api_key",

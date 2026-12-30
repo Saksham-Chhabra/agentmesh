@@ -2,8 +2,8 @@ import crypto from "node:crypto";
 import type { AuditLogEntry } from "@agentmesh/shared";
 import type { AgentMeshDatabase } from "../database.js";
 
-interface AuditRow {
-  id: string;
+interface AuditDoc {
+  _id: string;
   actor_user_id: string | null;
   action: string;
   resource_type: string;
@@ -11,7 +11,7 @@ interface AuditRow {
   status: "success" | "failure" | "denied";
   ip_address: string | null;
   user_agent: string | null;
-  metadata_json: string;
+  metadata: Record<string, unknown>;
   created_at: string;
 }
 
@@ -35,7 +35,7 @@ function sanitizeMetadata(input: Record<string, unknown> | undefined): Record<st
 export class AuditRepository {
   constructor(private readonly db: AgentMeshDatabase) {}
 
-  public record(entry: {
+  public async record(entry: {
     actorUserId: string | null;
     action: string;
     resourceType: string;
@@ -44,29 +44,27 @@ export class AuditRepository {
     ipAddress?: string | null;
     userAgent?: string | null;
     metadata?: Record<string, unknown>;
-  }): AuditLogEntry {
+  }): Promise<AuditLogEntry> {
     const id = crypto.randomUUID();
     const createdAt = new Date().toISOString();
     const metadata = sanitizeMetadata(entry.metadata);
 
-    this.db.raw
-      .prepare(
-        `INSERT INTO audit_logs
-         (id, actor_user_id, action, resource_type, resource_id, status, ip_address, user_agent, metadata_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        id,
-        entry.actorUserId,
-        entry.action,
-        entry.resourceType,
-        entry.resourceId ?? null,
-        entry.status,
-        entry.ipAddress ?? null,
-        entry.userAgent ?? null,
-        JSON.stringify(metadata),
-        createdAt,
-      );
+    const col = await this.db.col<AuditDoc>("audit_logs");
+    await col.insertOne(
+      {
+        _id: id,
+        actor_user_id: entry.actorUserId,
+        action: entry.action,
+        resource_type: entry.resourceType,
+        resource_id: entry.resourceId ?? null,
+        status: entry.status,
+        ip_address: entry.ipAddress ?? null,
+        user_agent: entry.userAgent ?? null,
+        metadata,
+        created_at: createdAt,
+      },
+      { session: this.db.session() },
+    );
 
     return {
       id,
@@ -82,30 +80,33 @@ export class AuditRepository {
     };
   }
 
-  public list(limit: number, offset: number, action?: string): { items: AuditLogEntry[]; total: number } {
-    const whereClause = action ? "WHERE action = ?" : "";
-    const params = action ? [action, limit, offset] : [limit, offset];
-    const rows = this.db.raw
-      .prepare(`SELECT * FROM audit_logs ${whereClause} ORDER BY created_at DESC LIMIT ? OFFSET ?`)
-      .all<AuditRow>(...params);
-    const totalRow = action
-      ? this.db.raw.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = ?").get<{ count: number }>(action)
-      : this.db.raw.prepare("SELECT COUNT(*) AS count FROM audit_logs").get<{ count: number }>();
+  public async list(limit: number, offset: number, action?: string): Promise<{ items: AuditLogEntry[]; total: number }> {
+    const col = await this.db.col<AuditDoc>("audit_logs");
+    const filter = action ? { action } : {};
+    const [docs, total] = await Promise.all([
+      col
+        .find(filter, { session: this.db.session() })
+        .sort({ created_at: -1 })
+        .skip(offset)
+        .limit(limit)
+        .toArray(),
+      col.countDocuments(filter, { session: this.db.session() }),
+    ]);
 
     return {
-      items: rows.map((row) => ({
-        id: row.id,
-        actorUserId: row.actor_user_id,
-        action: row.action,
-        resourceType: row.resource_type,
-        resourceId: row.resource_id,
-        status: row.status,
-        ipAddress: row.ip_address,
-        userAgent: row.user_agent,
-        metadata: JSON.parse(row.metadata_json) as Record<string, unknown>,
-        createdAt: row.created_at,
+      items: docs.map((doc) => ({
+        id: doc._id,
+        actorUserId: doc.actor_user_id,
+        action: doc.action,
+        resourceType: doc.resource_type,
+        resourceId: doc.resource_id,
+        status: doc.status,
+        ipAddress: doc.ip_address,
+        userAgent: doc.user_agent,
+        metadata: doc.metadata ?? {},
+        createdAt: doc.created_at,
       })),
-      total: Number(totalRow?.count ?? 0),
+      total,
     };
   }
 }

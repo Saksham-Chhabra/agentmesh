@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
-import type { AgentMeshDatabase } from "../database.js";
+import { escapeRegex, type AgentMeshDatabase } from "../database.js";
+import type { NetworkDoc } from "./network.repository.js";
 
 export interface MarketplaceListingItem {
   networkId: string;
@@ -36,209 +37,259 @@ export interface ReviewRecord {
   updatedAt: string;
 }
 
+export interface MarketplaceListingDoc {
+  _id: string; // network_id
+  headline: string;
+  documentation_md: string;
+  examples: unknown[];
+  capabilities: string[];
+  model_requirements: string[];
+  has_external_tools: boolean;
+  execution_badge: "browser_public" | "hosted_paid" | "private_auth" | "hybrid";
+  featured: boolean;
+  updated_at: string;
+}
+
+interface ReviewDoc {
+  _id: string;
+  network_id: string;
+  user_id: string;
+  rating: number;
+  comment: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface UserNameDoc {
+  _id: string;
+  display_name: string;
+}
+
+interface ProfileHandleDoc {
+  _id: string;
+  handle: string;
+  is_verified: boolean;
+}
+
 export class MarketplaceRepository {
   constructor(private readonly db: AgentMeshDatabase) {}
 
-  public search(filters: {
+  private async hydrateListing(net: NetworkDoc, ml: MarketplaceListingDoc): Promise<MarketplaceListingItem> {
+    const [usersCol, profilesCol, reviewsCol, execsCol] = await Promise.all([
+      this.db.col<UserNameDoc>("users"),
+      this.db.col<ProfileHandleDoc>("creator_profiles"),
+      this.db.col<ReviewDoc>("reviews"),
+      this.db.col("execution_logs"),
+    ]);
+
+    const [creator, profile, reviews, executionCount] = await Promise.all([
+      usersCol.findOne({ _id: net.owner_user_id }, { session: this.db.session() }),
+      profilesCol.findOne({ _id: net.owner_user_id }, { session: this.db.session() }),
+      reviewsCol.find({ network_id: net._id }, { session: this.db.session() }).toArray(),
+      execsCol.countDocuments({ network_id: net._id }, { session: this.db.session() }),
+    ]);
+
+    const avgRating =
+      reviews.length > 0
+        ? Number((reviews.reduce((sum, r) => sum + Number(r.rating), 0) / reviews.length).toFixed(2))
+        : null;
+
+    return {
+      networkId: net._id,
+      slug: net.slug,
+      title: net.title,
+      description: net.description ?? "",
+      category: net.category,
+      visibility: net.visibility as "public" | "discoverable",
+      frontAgent: net.front_agent,
+      pricingMode: net.pricing_mode,
+      priceMicrocredits: Number(net.price_microcredits ?? 0),
+      latestPublishedVersion: net.latest_published_version!,
+      executionBadge: ml.execution_badge,
+      hasExternalTools: Boolean(ml.has_external_tools),
+      capabilities: ml.capabilities ?? [],
+      modelRequirements: ml.model_requirements ?? [],
+      creatorName: creator?.display_name ?? "Creator",
+      creatorHandle: profile?.handle ?? null,
+      creatorVerified: Boolean(profile?.is_verified),
+      avgRating,
+      reviewCount: reviews.length,
+      executionCount,
+      updatedAt: net.updated_at,
+    };
+  }
+
+  public async search(filters: {
     q?: string;
     category?: string;
     executionBadge?: string;
     pricingMode?: string;
     limit: number;
     offset: number;
-  }): { items: MarketplaceListingItem[]; total: number } {
-    const clauses = [
-      "n.status = 'published'",
-      "n.visibility IN ('public', 'discoverable')",
-      "n.latest_published_version IS NOT NULL",
-    ];
-    const params: unknown[] = [];
+  }): Promise<{ items: MarketplaceListingItem[]; total: number }> {
+    const [netsCol, listingsCol] = await Promise.all([
+      this.db.col<NetworkDoc>("networks"),
+      this.db.col<MarketplaceListingDoc>("marketplace_listings"),
+    ]);
+
+    const netFilter: Record<string, unknown> = {
+      status: "published",
+      visibility: { $in: ["public", "discoverable"] },
+      latest_published_version: { $ne: null },
+    };
 
     if (filters.q?.trim()) {
-      clauses.push("(n.title LIKE ? OR n.description LIKE ? OR n.slug LIKE ?)");
-      const like = `%${filters.q.trim()}%`;
-      params.push(like, like, like);
+      const rx = new RegExp(escapeRegex(filters.q.trim()), "i");
+      netFilter.$or = [{ title: rx }, { description: rx }, { slug: rx }];
     }
     if (filters.category?.trim() && filters.category !== "all") {
-      clauses.push("n.category = ?");
-      params.push(filters.category.trim().toLowerCase());
-    }
-    if (filters.executionBadge?.trim() && filters.executionBadge !== "all") {
-      const badge = filters.executionBadge.trim();
-      if (badge === "browser_public") {
-        // Hybrid networks are publicly inspectable/browser-runnable AND offer paid hosted execution
-        clauses.push("ml.execution_badge IN ('browser_public', 'hybrid')");
-      } else if (badge === "hosted_paid") {
-        // Hybrid networks support paid/subscription hosted execution
-        clauses.push("ml.execution_badge IN ('hosted_paid', 'hybrid')");
-      } else {
-        clauses.push("ml.execution_badge = ?");
-        params.push(badge);
-      }
+      netFilter.category = filters.category.trim().toLowerCase();
     }
     if (filters.pricingMode?.trim() && filters.pricingMode !== "all") {
-      clauses.push("n.pricing_mode = ?");
-      params.push(filters.pricingMode.trim());
+      netFilter.pricing_mode = filters.pricingMode.trim();
     }
 
-    const whereSql = clauses.join(" AND ");
-    const rows = this.db.raw
-      .prepare(
-        `SELECT n.id AS network_id, n.slug, n.title, n.description, n.category, n.visibility,
-                n.front_agent, n.pricing_mode, n.price_microcredits, n.latest_published_version,
-                n.updated_at,
-                ml.execution_badge, ml.has_external_tools, ml.capabilities_json, ml.model_requirements_json,
-                u.display_name AS creator_name,
-                cp.handle AS creator_handle, cp.is_verified AS creator_verified,
-                (SELECT AVG(r.rating) FROM reviews r WHERE r.network_id = n.id) AS avg_rating,
-                (SELECT COUNT(*) FROM reviews r WHERE r.network_id = n.id) AS review_count,
-                (SELECT COUNT(*) FROM execution_logs e WHERE e.network_id = n.id) AS execution_count
-         FROM networks n
-         INNER JOIN marketplace_listings ml ON ml.network_id = n.id
-         INNER JOIN users u ON u.id = n.owner_user_id
-         LEFT JOIN creator_profiles cp ON cp.user_id = n.owner_user_id
-         WHERE ${whereSql}
-         ORDER BY n.updated_at DESC
-         LIMIT ? OFFSET ?`,
-      )
-      .all<Record<string, unknown>>(...params, filters.limit, filters.offset);
+    if (filters.executionBadge?.trim() && filters.executionBadge !== "all") {
+      const badge = filters.executionBadge.trim();
+      const badgeFilter =
+        badge === "browser_public"
+          ? { execution_badge: { $in: ["browser_public", "hybrid"] as Array<MarketplaceListingDoc["execution_badge"]> } }
+          : badge === "hosted_paid"
+            ? { execution_badge: { $in: ["hosted_paid", "hybrid"] as Array<MarketplaceListingDoc["execution_badge"]> } }
+            : { execution_badge: badge as MarketplaceListingDoc["execution_badge"] };
+      const matchingListings = await listingsCol
+        .find(badgeFilter, { session: this.db.session() })
+        .toArray();
+      netFilter._id = { $in: matchingListings.map((m) => m._id) };
+    }
 
-    const totalRow = this.db.raw
-      .prepare(
-        `SELECT COUNT(*) AS count
-         FROM networks n
-         INNER JOIN marketplace_listings ml ON ml.network_id = n.id
-         WHERE ${whereSql}`,
-      )
-      .get<{ count: number }>(...params);
+    const allNets = await netsCol
+      .find(netFilter, { session: this.db.session() })
+      .sort({ updated_at: -1 })
+      .toArray();
 
-    return {
-      items: rows.map(mapListingRow),
-      total: Number(totalRow?.count ?? 0),
-    };
+    const listingDocs = await listingsCol
+      .find({ _id: { $in: allNets.map((n) => n._id) } }, { session: this.db.session() })
+      .toArray();
+    const listingMap = new Map(listingDocs.map((m) => [m._id, m]));
+
+    const joined = allNets
+      .map((n) => ({ net: n, ml: listingMap.get(n._id) }))
+      .filter((x): x is { net: NetworkDoc; ml: MarketplaceListingDoc } => Boolean(x.ml));
+
+    const total = joined.length;
+    const page = joined.slice(filters.offset, filters.offset + filters.limit);
+    const items = await Promise.all(page.map((p) => this.hydrateListing(p.net, p.ml)));
+
+    return { items, total };
   }
 
-  public getDetailBySlug(slug: string): (MarketplaceListingItem & { documentationMd: string }) | null {
-    const row = this.db.raw
-      .prepare(
-        `SELECT n.id AS network_id, n.slug, n.title, n.description, n.category, n.visibility,
-                n.front_agent, n.pricing_mode, n.price_microcredits, n.latest_published_version,
-                n.updated_at,
-                ml.execution_badge, ml.has_external_tools, ml.capabilities_json,
-                ml.model_requirements_json, ml.documentation_md,
-                u.display_name AS creator_name,
-                cp.handle AS creator_handle, cp.is_verified AS creator_verified,
-                (SELECT AVG(r.rating) FROM reviews r WHERE r.network_id = n.id) AS avg_rating,
-                (SELECT COUNT(*) FROM reviews r WHERE r.network_id = n.id) AS review_count,
-                (SELECT COUNT(*) FROM execution_logs e WHERE e.network_id = n.id) AS execution_count
-         FROM networks n
-         INNER JOIN marketplace_listings ml ON ml.network_id = n.id
-         INNER JOIN users u ON u.id = n.owner_user_id
-         LEFT JOIN creator_profiles cp ON cp.user_id = n.owner_user_id
-         WHERE n.slug = ? AND n.status = 'published' AND n.visibility IN ('public', 'discoverable')`,
-      )
-      .get<Record<string, unknown>>(slug.trim().toLowerCase());
-    if (!row) return null;
-    return {
-      ...mapListingRow(row),
-      documentationMd: String(row.documentation_md ?? ""),
-    };
+  public async getDetailBySlug(slug: string): Promise<(MarketplaceListingItem & { documentationMd: string }) | null> {
+    const [netsCol, listingsCol] = await Promise.all([
+      this.db.col<NetworkDoc>("networks"),
+      this.db.col<MarketplaceListingDoc>("marketplace_listings"),
+    ]);
+
+    const net = await netsCol.findOne(
+      {
+        slug: slug.trim().toLowerCase(),
+        status: "published",
+        visibility: { $in: ["public", "discoverable"] },
+        latest_published_version: { $ne: null },
+      },
+      { session: this.db.session() },
+    );
+    if (!net) return null;
+
+    const ml = await listingsCol.findOne({ _id: net._id }, { session: this.db.session() });
+    if (!ml) return null;
+
+    const item = await this.hydrateListing(net, ml);
+    return { ...item, documentationMd: ml.documentation_md ?? "" };
   }
 
-  public listCategories(): Array<{ category: string; count: number }> {
-    const rows = this.db.raw
-      .prepare(
-        `SELECT n.category, COUNT(*) AS count
-         FROM networks n
-         INNER JOIN marketplace_listings ml ON ml.network_id = n.id
-         WHERE n.status = 'published' AND n.visibility IN ('public', 'discoverable')
-         GROUP BY n.category
-         ORDER BY count DESC, n.category ASC`,
+  public async listCategories(): Promise<Array<{ category: string; count: number }>> {
+    const [netsCol, listingsCol] = await Promise.all([
+      this.db.col<NetworkDoc>("networks"),
+      this.db.col<MarketplaceListingDoc>("marketplace_listings"),
+    ]);
+    const listings = await listingsCol.find({}, { projection: { _id: 1 }, session: this.db.session() }).toArray();
+    const ids = listings.map((l) => l._id);
+    if (ids.length === 0) return [];
+
+    const nets = await netsCol
+      .find(
+        {
+          _id: { $in: ids },
+          status: "published",
+          visibility: { $in: ["public", "discoverable"] },
+        },
+        { session: this.db.session() },
       )
-      .all<{ category: string; count: number }>();
-    return rows.map((r) => ({ category: r.category, count: Number(r.count) }));
+      .toArray();
+
+    const counts = new Map<string, number>();
+    for (const n of nets) {
+      counts.set(n.category, (counts.get(n.category) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .map(([category, count]) => ({ category, count }))
+      .sort((a, b) => b.count - a.count || a.category.localeCompare(b.category));
   }
 
-  public upsertReview(input: {
+  public async upsertReview(input: {
     networkId: string;
     userId: string;
     rating: number;
     comment: string;
-  }): ReviewRecord {
+  }): Promise<ReviewRecord> {
     const now = new Date().toISOString();
-    const existing = this.db.raw
-      .prepare("SELECT id FROM reviews WHERE network_id = ? AND user_id = ?")
-      .get<{ id: string }>(input.networkId, input.userId);
-    const id = existing?.id ?? crypto.randomUUID();
-    if (existing) {
-      this.db.raw
-        .prepare("UPDATE reviews SET rating = ?, comment = ?, updated_at = ? WHERE id = ?")
-        .run(input.rating, input.comment, now, id);
-    } else {
-      this.db.raw
-        .prepare(
-          `INSERT INTO reviews (id, network_id, user_id, rating, comment, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(id, input.networkId, input.userId, input.rating, input.comment, now, now);
-    }
-    return this.listReviews(input.networkId).find((r) => r.id === id)!;
+    const col = await this.db.col<ReviewDoc>("reviews");
+    await col.updateOne(
+      { network_id: input.networkId, user_id: input.userId },
+      {
+        $set: {
+          rating: input.rating,
+          comment: input.comment,
+          updated_at: now,
+        },
+        $setOnInsert: {
+          _id: crypto.randomUUID(),
+          network_id: input.networkId,
+          user_id: input.userId,
+          created_at: now,
+        },
+      },
+      { upsert: true, session: this.db.session() },
+    );
+    const reviews = await this.listReviews(input.networkId);
+    return reviews.find((r) => r.userId === input.userId)!;
   }
 
-  public listReviews(networkId: string): ReviewRecord[] {
-    const rows = this.db.raw
-      .prepare(
-        `SELECT r.*, u.display_name AS author_name
-         FROM reviews r
-         INNER JOIN users u ON u.id = r.user_id
-         WHERE r.network_id = ?
-         ORDER BY r.updated_at DESC`,
-      )
-      .all<{
-        id: string;
-        network_id: string;
-        user_id: string;
-        author_name: string;
-        rating: number;
-        comment: string;
-        created_at: string;
-        updated_at: string;
-      }>(networkId);
-    return rows.map((r) => ({
-      id: r.id,
+  public async listReviews(networkId: string): Promise<ReviewRecord[]> {
+    const [reviewsCol, usersCol] = await Promise.all([
+      this.db.col<ReviewDoc>("reviews"),
+      this.db.col<UserNameDoc>("users"),
+    ]);
+    const docs = await reviewsCol
+      .find({ network_id: networkId }, { session: this.db.session() })
+      .sort({ updated_at: -1 })
+      .toArray();
+
+    const userDocs = await usersCol
+      .find({ _id: { $in: docs.map((d) => d.user_id) } }, { session: this.db.session() })
+      .toArray();
+    const nameById = new Map(userDocs.map((u) => [u._id, u.display_name]));
+
+    return docs.map((r) => ({
+      id: r._id,
       networkId: r.network_id,
       userId: r.user_id,
-      authorName: r.author_name,
+      authorName: nameById.get(r.user_id) ?? "User",
       rating: Number(r.rating),
       comment: r.comment,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
     }));
   }
-}
-
-function mapListingRow(r: Record<string, unknown>): MarketplaceListingItem {
-  return {
-    networkId: String(r.network_id),
-    slug: String(r.slug),
-    title: String(r.title),
-    description: String(r.description ?? ""),
-    category: String(r.category),
-    visibility: r.visibility as "public" | "discoverable",
-    frontAgent: r.front_agent ? String(r.front_agent) : null,
-    pricingMode: r.pricing_mode as MarketplaceListingItem["pricingMode"],
-    priceMicrocredits: Number(r.price_microcredits ?? 0),
-    latestPublishedVersion: String(r.latest_published_version),
-    executionBadge: r.execution_badge as MarketplaceListingItem["executionBadge"],
-    hasExternalTools: Number(r.has_external_tools) === 1,
-    capabilities: JSON.parse(String(r.capabilities_json ?? "[]")) as string[],
-    modelRequirements: JSON.parse(String(r.model_requirements_json ?? "[]")) as string[],
-    creatorName: String(r.creator_name),
-    creatorHandle: r.creator_handle ? String(r.creator_handle) : null,
-    creatorVerified: Number(r.creator_verified ?? 0) === 1,
-    avgRating: r.avg_rating !== null && r.avg_rating !== undefined ? Number(Number(r.avg_rating).toFixed(2)) : null,
-    reviewCount: Number(r.review_count ?? 0),
-    executionCount: Number(r.execution_count ?? 0),
-    updatedAt: String(r.updated_at),
-  };
 }

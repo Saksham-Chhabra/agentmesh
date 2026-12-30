@@ -43,7 +43,7 @@ export function registerMarketplaceRoutes(
       pricingMode?: string;
     };
     const { limit, offset } = PaginationQuerySchema.parse(request.query);
-    const result = marketplace.search({
+    const result = await marketplace.search({
       q: typeof q.q === "string" ? q.q : undefined,
       category: typeof q.category === "string" ? q.category : undefined,
       executionBadge: typeof q.executionBadge === "string" ? q.executionBadge : undefined,
@@ -53,25 +53,25 @@ export function registerMarketplaceRoutes(
     });
     return {
       ...result,
-      categories: marketplace.listCategories(),
+      categories: await marketplace.listCategories(),
     };
   });
 
   app.get("/api/v1/marketplace/categories", async () => {
-    return { categories: marketplace.listCategories() };
+    return { categories: await marketplace.listCategories() };
   });
 
   app.get<{ Params: { slug: string } }>("/api/v1/marketplace/:slug", async (request, reply) => {
-    const detail = marketplace.getDetailBySlug(request.params.slug);
+    const detail = await marketplace.getDetailBySlug(request.params.slug);
     if (!detail) {
       return reply.code(404).send({ error: "NOT_FOUND", message: "Marketplace listing not found." });
     }
-    const plans = billing.listPricingPlans(detail.networkId);
-    const reviews = marketplace.listReviews(detail.networkId);
+    const plans = await billing.listPricingPlans(detail.networkId);
+    const reviews = await marketplace.listReviews(detail.networkId);
     // Expose only the public front-agent input JSON schema (never private instructions/prompts).
     let inputSchema: Record<string, unknown> | null = null;
     if (detail.latestPublishedVersion) {
-      const ver = publishes.findVersion(detail.networkId, detail.latestPublishedVersion);
+      const ver = await publishes.findVersion(detail.networkId, detail.latestPublishedVersion);
       if (ver?.resolvedNetworkJson) {
         try {
           const resolved = JSON.parse(ver.resolvedNetworkJson) as ResolvedNetwork;
@@ -101,23 +101,23 @@ export function registerMarketplaceRoutes(
   });
 
   app.get<{ Params: { slug: string } }>("/api/v1/marketplace/:slug/reviews", async (request, reply) => {
-    const detail = marketplace.getDetailBySlug(request.params.slug);
+    const detail = await marketplace.getDetailBySlug(request.params.slug);
     if (!detail) {
       return reply.code(404).send({ error: "NOT_FOUND", message: "Listing not found." });
     }
-    return { reviews: marketplace.listReviews(detail.networkId) };
+    return { reviews: await marketplace.listReviews(detail.networkId) };
   });
 
   app.post<{ Params: { slug: string } }>(
     "/api/v1/marketplace/:slug/reviews",
     { preHandler: requireAuth },
     async (request, reply) => {
-      const detail = marketplace.getDetailBySlug(request.params.slug);
+      const detail = await marketplace.getDetailBySlug(request.params.slug);
       if (!detail) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Listing not found." });
       }
       const body = ReviewInputSchema.parse(request.body);
-      const review = marketplace.upsertReview({
+      const review = await marketplace.upsertReview({
         networkId: detail.networkId,
         userId: request.authSession!.userId,
         rating: body.rating,
@@ -128,12 +128,11 @@ export function registerMarketplaceRoutes(
   );
 
   app.get<{ Params: { handle: string } }>("/api/v1/creators/:handle", async (request, reply) => {
-    const profile = creators.findByHandle(request.params.handle);
+    const profile = await creators.findByHandle(request.params.handle);
     if (!profile) {
       return reply.code(404).send({ error: "NOT_FOUND", message: "Creator profile not found." });
     }
-    const published = networks
-      .listByOwner(profile.userId)
+    const published = (await networks.listByOwner(profile.userId))
       .filter((n) => n.status === "published" && n.visibility !== "private")
       .map((n) => ({
         slug: n.slug,

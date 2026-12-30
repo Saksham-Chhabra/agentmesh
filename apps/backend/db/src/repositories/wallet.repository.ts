@@ -1,8 +1,8 @@
 import type { WalletSummary } from "@agentmesh/shared";
 import type { AgentMeshDatabase } from "../database.js";
 
-interface WalletRow {
-  user_id: string;
+export interface WalletDoc {
+  _id: string; // user_id
   balance_microcredits: number;
   reserved_microcredits: number;
   currency: string;
@@ -12,20 +12,19 @@ interface WalletRow {
 export class WalletRepository {
   constructor(private readonly db: AgentMeshDatabase) {}
 
-  public findByUserId(userId: string): WalletSummary | null {
-    const row = this.db.raw
-      .prepare("SELECT * FROM credit_wallets WHERE user_id = ?")
-      .get<WalletRow>(userId);
-    if (!row) return null;
+  public async findByUserId(userId: string): Promise<WalletSummary | null> {
+    const col = await this.db.col<WalletDoc>("credit_wallets");
+    const doc = await col.findOne({ _id: userId }, { session: this.db.session() });
+    if (!doc) return null;
 
-    const balance = Number(row.balance_microcredits);
-    const reserved = Number(row.reserved_microcredits);
+    const balance = Number(doc.balance_microcredits);
+    const reserved = Number(doc.reserved_microcredits);
     return {
       balanceMicrocredits: balance,
       reservedMicrocredits: reserved,
       availableMicrocredits: Math.max(0, balance - reserved),
-      currency: row.currency,
-      updatedAt: row.updated_at,
+      currency: doc.currency,
+      updatedAt: doc.updated_at,
     };
   }
 }

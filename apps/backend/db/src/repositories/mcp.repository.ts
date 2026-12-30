@@ -2,98 +2,102 @@ import crypto from "node:crypto";
 import type { McpIntegrationInput, StoredMcpIntegration } from "@agentmesh/shared";
 import type { AgentMeshDatabase } from "../database.js";
 
-interface McpRow {
-  id: string;
+interface McpDoc {
+  _id: string;
   owner_user_id: string;
   name: string;
   endpoint_url: string;
   description: string;
   auth_mode: StoredMcpIntegration["authMode"];
   auth_env_ref: string | null;
-  approved_tools_json: string;
-  requires_write_confirmation: number;
-  user_consented: number;
+  approved_tools: string[];
+  requires_write_confirmation: boolean;
+  user_consented: boolean;
   status: StoredMcpIntegration["status"];
   created_at: string;
   updated_at: string;
 }
 
-function mapMcp(row: McpRow): StoredMcpIntegration {
+function mapMcp(doc: McpDoc): StoredMcpIntegration {
   return {
-    id: row.id,
-    ownerUserId: row.owner_user_id,
-    name: row.name,
-    endpointUrl: row.endpoint_url,
-    description: row.description,
-    authMode: row.auth_mode,
-    authEnvRef: row.auth_env_ref,
-    approvedTools: JSON.parse(row.approved_tools_json) as string[],
-    requiresWriteConfirmation: row.requires_write_confirmation === 1,
-    userConsented: row.user_consented === 1,
-    status: row.status,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    id: doc._id,
+    ownerUserId: doc.owner_user_id,
+    name: doc.name,
+    endpointUrl: doc.endpoint_url,
+    description: doc.description,
+    authMode: doc.auth_mode,
+    authEnvRef: doc.auth_env_ref,
+    approvedTools: doc.approved_tools ?? [],
+    requiresWriteConfirmation: Boolean(doc.requires_write_confirmation),
+    userConsented: Boolean(doc.user_consented),
+    status: doc.status,
+    createdAt: doc.created_at,
+    updatedAt: doc.updated_at,
   };
 }
 
 export class McpIntegrationRepository {
   constructor(private readonly db: AgentMeshDatabase) {}
 
-  public create(ownerUserId: string, input: McpIntegrationInput): StoredMcpIntegration {
+  public async create(ownerUserId: string, input: McpIntegrationInput): Promise<StoredMcpIntegration> {
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
-    const status = input.userConsented ? "active" : "pending_approval";
-    this.db.raw
-      .prepare(
-        `INSERT INTO mcp_integrations (
-          id, owner_user_id, name, endpoint_url, description, auth_mode, auth_env_ref,
-          approved_tools_json, requires_write_confirmation, user_consented, status, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        id,
-        ownerUserId,
-        input.name,
-        input.endpointUrl,
-        input.description,
-        input.authMode,
-        input.authEnvRef ?? null,
-        JSON.stringify(input.approvedTools),
-        input.requiresWriteConfirmation ? 1 : 0,
-        input.userConsented ? 1 : 0,
-        status,
-        now,
-        now,
-      );
-    return this.findById(id)!;
+    const doc: McpDoc = {
+      _id: id,
+      owner_user_id: ownerUserId,
+      name: input.name,
+      endpoint_url: input.endpointUrl,
+      description: input.description,
+      auth_mode: input.authMode,
+      auth_env_ref: input.authEnvRef ?? null,
+      approved_tools: [...input.approvedTools],
+      requires_write_confirmation: Boolean(input.requiresWriteConfirmation),
+      user_consented: Boolean(input.userConsented),
+      status: input.userConsented ? "active" : "pending_approval",
+      created_at: now,
+      updated_at: now,
+    };
+    const col = await this.db.col<McpDoc>("mcp_integrations");
+    await col.insertOne(doc, { session: this.db.session() });
+    return mapMcp(doc);
   }
 
-  public findById(id: string): StoredMcpIntegration | null {
-    const row = this.db.raw.prepare("SELECT * FROM mcp_integrations WHERE id = ?").get<McpRow>(id);
-    return row ? mapMcp(row) : null;
+  public async findById(id: string): Promise<StoredMcpIntegration | null> {
+    const col = await this.db.col<McpDoc>("mcp_integrations");
+    const doc = await col.findOne({ _id: id }, { session: this.db.session() });
+    return doc ? mapMcp(doc) : null;
   }
 
-  public listByOwner(ownerUserId: string): StoredMcpIntegration[] {
-    const rows = this.db.raw
-      .prepare("SELECT * FROM mcp_integrations WHERE owner_user_id = ? ORDER BY updated_at DESC")
-      .all<McpRow>(ownerUserId);
-    return rows.map(mapMcp);
+  public async listByOwner(ownerUserId: string): Promise<StoredMcpIntegration[]> {
+    const col = await this.db.col<McpDoc>("mcp_integrations");
+    const docs = await col
+      .find({ owner_user_id: ownerUserId }, { session: this.db.session() })
+      .sort({ updated_at: -1 })
+      .toArray();
+    return docs.map(mapMcp);
   }
 
-  public updateApprovedTools(id: string, ownerUserId: string, approvedTools: string[]): StoredMcpIntegration | null {
-    const now = new Date().toISOString();
-    const res = this.db.raw
-      .prepare("UPDATE mcp_integrations SET approved_tools_json = ?, updated_at = ? WHERE id = ? AND owner_user_id = ?")
-      .run(JSON.stringify(approvedTools), now, id, ownerUserId);
-    if (Number(res.changes) === 0) return null;
-    return this.findById(id);
+  public async updateApprovedTools(
+    id: string,
+    ownerUserId: string,
+    approvedTools: string[],
+  ): Promise<StoredMcpIntegration | null> {
+    const col = await this.db.col<McpDoc>("mcp_integrations");
+    const doc = await col.findOneAndUpdate(
+      { _id: id, owner_user_id: ownerUserId },
+      { $set: { approved_tools: [...approvedTools], updated_at: new Date().toISOString() } },
+      { returnDocument: "after", session: this.db.session() },
+    );
+    return doc ? mapMcp(doc) : null;
   }
 
-  public revoke(id: string, ownerUserId: string): boolean {
-    const now = new Date().toISOString();
-    const res = this.db.raw
-      .prepare("UPDATE mcp_integrations SET status = 'revoked', updated_at = ? WHERE id = ? AND owner_user_id = ?")
-      .run(now, id, ownerUserId);
-    return Number(res.changes) > 0;
+  public async revoke(id: string, ownerUserId: string): Promise<boolean> {
+    const col = await this.db.col<McpDoc>("mcp_integrations");
+    const res = await col.updateOne(
+      { _id: id, owner_user_id: ownerUserId },
+      { $set: { status: "revoked", updated_at: new Date().toISOString() } },
+      { session: this.db.session() },
+    );
+    return res.matchedCount > 0;
   }
 }

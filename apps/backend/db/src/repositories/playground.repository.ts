@@ -27,6 +27,30 @@ export interface PlaygroundThreadDetail extends PlaygroundThreadSummary {
   messages: PlaygroundMessageRecord[];
 }
 
+interface ThreadDoc {
+  _id: string;
+  user_id: string;
+  title: string;
+  mode: "browser" | "hosted";
+  network_slug: string;
+  manifest_url: string;
+  model_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface MessageDoc {
+  _id: string;
+  thread_id: string;
+  role: "user" | "assistant";
+  content: string;
+  model_id: string | null;
+  charged_microcredits: number | null;
+  covered_by_subscription: boolean;
+  seq: number;
+  created_at: string;
+}
+
 function makeThreadTitle(prompt: string): string {
   const clean = prompt.trim().replace(/\s+/g, " ");
   if (!clean) return "Untitled chat";
@@ -36,103 +60,70 @@ function makeThreadTitle(prompt: string): string {
 export class PlaygroundRepository {
   constructor(private readonly db: AgentMeshDatabase) {}
 
-  public listThreadsByUser(userId: string, limit = 100): PlaygroundThreadSummary[] {
+  public async listThreadsByUser(userId: string, limit = 100): Promise<PlaygroundThreadSummary[]> {
     const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
-    const rows = this.db.raw
-      .prepare(
-        `SELECT t.id, t.title, t.mode, t.network_slug, t.manifest_url, t.model_id,
-                t.created_at, t.updated_at,
-                (SELECT COUNT(*) FROM playground_messages m WHERE m.thread_id = t.id) AS message_count
-         FROM playground_threads t
-         WHERE t.user_id = ?
-         ORDER BY t.updated_at DESC
-         LIMIT ?`,
-      )
-      .all<{
-        id: string;
-        title: string;
-        mode: "browser" | "hosted";
-        network_slug: string;
-        manifest_url: string;
-        model_id: string;
-        created_at: string;
-        updated_at: string;
-        message_count: number;
-      }>(userId, safeLimit);
+    const threadsCol = await this.db.col<ThreadDoc>("playground_threads");
+    const msgsCol = await this.db.col<MessageDoc>("playground_messages");
 
-    return rows.map((r) => ({
-      id: r.id,
-      title: r.title,
-      mode: r.mode,
-      networkSlug: r.network_slug,
-      manifestUrl: r.manifest_url,
-      modelId: r.model_id,
-      messageCount: Number(r.message_count),
-      createdAt: r.created_at,
-      updatedAt: r.updated_at,
-    }));
+    const docs = await threadsCol
+      .find({ user_id: userId }, { session: this.db.session() })
+      .sort({ updated_at: -1 })
+      .limit(safeLimit)
+      .toArray();
+
+    const results: PlaygroundThreadSummary[] = [];
+    for (const d of docs) {
+      const count = await msgsCol.countDocuments({ thread_id: d._id }, { session: this.db.session() });
+      results.push({
+        id: d._id,
+        title: d.title,
+        mode: d.mode,
+        networkSlug: d.network_slug,
+        manifestUrl: d.manifest_url,
+        modelId: d.model_id,
+        messageCount: count,
+        createdAt: d.created_at,
+        updatedAt: d.updated_at,
+      });
+    }
+    return results;
   }
 
-  public getThreadWithMessages(userId: string, threadId: string): PlaygroundThreadDetail | null {
-    const row = this.db.raw
-      .prepare(
-        `SELECT id, title, mode, network_slug, manifest_url, model_id, created_at, updated_at
-         FROM playground_threads
-         WHERE id = ? AND user_id = ?`,
-      )
-      .get<{
-        id: string;
-        title: string;
-        mode: "browser" | "hosted";
-        network_slug: string;
-        manifest_url: string;
-        model_id: string;
-        created_at: string;
-        updated_at: string;
-      }>(threadId, userId);
+  public async getThreadWithMessages(userId: string, threadId: string): Promise<PlaygroundThreadDetail | null> {
+    const threadsCol = await this.db.col<ThreadDoc>("playground_threads");
+    const msgsCol = await this.db.col<MessageDoc>("playground_messages");
 
-    if (!row) return null;
+    const doc = await threadsCol.findOne({ _id: threadId, user_id: userId }, { session: this.db.session() });
+    if (!doc) return null;
 
-    const msgRows = this.db.raw
-      .prepare(
-        `SELECT id, role, content, model_id, charged_microcredits, covered_by_subscription, created_at
-         FROM playground_messages
-         WHERE thread_id = ?
-         ORDER BY seq ASC`,
-      )
-      .all<{
-        id: string;
-        role: "user" | "assistant";
-        content: string;
-        model_id: string | null;
-        charged_microcredits: number | null;
-        covered_by_subscription: number;
-        created_at: string;
-      }>(threadId);
+    const msgs = await msgsCol
+      .find({ thread_id: threadId }, { session: this.db.session() })
+      .sort({ seq: 1 })
+      .toArray();
 
     return {
-      id: row.id,
-      title: row.title,
-      mode: row.mode,
-      networkSlug: row.network_slug,
-      manifestUrl: row.manifest_url,
-      modelId: row.model_id,
-      messageCount: msgRows.length,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-      messages: msgRows.map((m) => ({
-        id: m.id,
+      id: doc._id,
+      title: doc.title,
+      mode: doc.mode,
+      networkSlug: doc.network_slug,
+      manifestUrl: doc.manifest_url,
+      modelId: doc.model_id,
+      messageCount: msgs.length,
+      createdAt: doc.created_at,
+      updatedAt: doc.updated_at,
+      messages: msgs.map((m) => ({
+        id: m._id,
         role: m.role,
         content: m.content,
         modelId: m.model_id,
         chargedMicrocredits: m.charged_microcredits === null ? null : Number(m.charged_microcredits),
-        coveredBySubscription: m.covered_by_subscription === 1,
+        coveredBySubscription: Boolean(m.covered_by_subscription),
         createdAt: m.created_at,
       })),
     };
   }
 
-  public appendTurn(
+  public async appendTurn(
     userId: string,
     input: {
       threadId?: string;
@@ -145,7 +136,7 @@ export class PlaygroundRepository {
       chargedMicrocredits?: number | null;
       coveredBySubscription?: boolean;
     },
-  ): PlaygroundThreadDetail {
+  ): Promise<PlaygroundThreadDetail> {
     const now = new Date().toISOString();
     const threadId = input.threadId?.trim() || crypto.randomUUID();
     const userMsgId = crypto.randomUUID();
@@ -154,82 +145,102 @@ export class PlaygroundRepository {
     const manifestUrl = (input.manifestUrl ?? "").trim();
     const networkSlug = input.networkSlug.trim();
 
-    this.db.transaction(() => {
-      const existing = this.db.raw
-        .prepare("SELECT id, user_id FROM playground_threads WHERE id = ?")
-        .get<{ id: string; user_id: string }>(threadId);
+    await this.db.transaction(async () => {
+      const threadsCol = await this.db.col<ThreadDoc>("playground_threads");
+      const msgsCol = await this.db.col<MessageDoc>("playground_messages");
 
+      const existing = await threadsCol.findOne({ _id: threadId }, { session: this.db.session() });
       if (existing && existing.user_id !== userId) {
         throw new Error("THREAD_FORBIDDEN");
       }
 
       if (!existing) {
-        this.db.raw
-          .prepare(
-            `INSERT INTO playground_threads
-             (id, user_id, title, mode, network_slug, manifest_url, model_id, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          )
-          .run(
-            threadId,
-            userId,
-            makeThreadTitle(input.userPrompt),
-            input.mode,
-            networkSlug,
-            manifestUrl,
-            modelId,
-            now,
-            now,
-          );
+        await threadsCol.insertOne(
+          {
+            _id: threadId,
+            user_id: userId,
+            title: makeThreadTitle(input.userPrompt),
+            mode: input.mode,
+            network_slug: networkSlug,
+            manifest_url: manifestUrl,
+            model_id: modelId,
+            created_at: now,
+            updated_at: now,
+          },
+          { session: this.db.session() },
+        );
       } else {
-        this.db.raw
-          .prepare(
-            `UPDATE playground_threads
-             SET mode = ?, network_slug = ?, manifest_url = ?, model_id = ?, updated_at = ?
-             WHERE id = ? AND user_id = ?`,
-          )
-          .run(input.mode, networkSlug, manifestUrl, modelId, now, threadId, userId);
+        await threadsCol.updateOne(
+          { _id: threadId, user_id: userId },
+          {
+            $set: {
+              mode: input.mode,
+              network_slug: networkSlug,
+              manifest_url: manifestUrl,
+              model_id: modelId,
+              updated_at: now,
+            },
+          },
+          { session: this.db.session() },
+        );
       }
 
-      const maxRow = this.db.raw
-        .prepare("SELECT COALESCE(MAX(seq), -1) AS max_seq FROM playground_messages WHERE thread_id = ?")
-        .get<{ max_seq: number }>(threadId);
-      const baseSeq = Number(maxRow?.max_seq ?? -1) + 1;
+      const lastMsg = await msgsCol
+        .find({ thread_id: threadId }, { session: this.db.session() })
+        .sort({ seq: -1 })
+        .limit(1)
+        .toArray();
+      const baseSeq = lastMsg[0] ? lastMsg[0].seq + 1 : 0;
 
-      const insertMsg = this.db.raw.prepare(
-        `INSERT INTO playground_messages
-         (id, thread_id, role, content, model_id, charged_microcredits, covered_by_subscription, seq, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
-
-      insertMsg.run(userMsgId, threadId, "user", input.userPrompt, null, null, 0, baseSeq, now);
-      insertMsg.run(
-        assistantMsgId,
-        threadId,
-        "assistant",
-        input.assistantOutput,
-        modelId || null,
-        input.chargedMicrocredits ?? null,
-        input.coveredBySubscription ? 1 : 0,
-        baseSeq + 1,
-        now,
+      await msgsCol.insertMany(
+        [
+          {
+            _id: userMsgId,
+            thread_id: threadId,
+            role: "user",
+            content: input.userPrompt,
+            model_id: null,
+            charged_microcredits: null,
+            covered_by_subscription: false,
+            seq: baseSeq,
+            created_at: now,
+          },
+          {
+            _id: assistantMsgId,
+            thread_id: threadId,
+            role: "assistant",
+            content: input.assistantOutput,
+            model_id: modelId || null,
+            charged_microcredits: input.chargedMicrocredits ?? null,
+            covered_by_subscription: Boolean(input.coveredBySubscription),
+            seq: baseSeq + 1,
+            created_at: now,
+          },
+        ],
+        { session: this.db.session() },
       );
     });
 
-    return this.getThreadWithMessages(userId, threadId)!;
+    return (await this.getThreadWithMessages(userId, threadId))!;
   }
 
-  public deleteThread(userId: string, threadId: string): boolean {
-    const res = this.db.raw
-      .prepare("DELETE FROM playground_threads WHERE id = ? AND user_id = ?")
-      .run(threadId, userId);
-    return Number(res.changes) > 0;
+  public async deleteThread(userId: string, threadId: string): Promise<boolean> {
+    const threadsCol = await this.db.col<ThreadDoc>("playground_threads");
+    const msgsCol = await this.db.col<MessageDoc>("playground_messages");
+    const res = await threadsCol.deleteOne({ _id: threadId, user_id: userId }, { session: this.db.session() });
+    if (res.deletedCount === 0) return false;
+    await msgsCol.deleteMany({ thread_id: threadId }, { session: this.db.session() });
+    return true;
   }
 
-  public clearAllByUser(userId: string): number {
-    const res = this.db.raw
-      .prepare("DELETE FROM playground_threads WHERE user_id = ?")
-      .run(userId);
-    return Number(res.changes);
+  public async clearAllByUser(userId: string): Promise<number> {
+    const threadsCol = await this.db.col<ThreadDoc>("playground_threads");
+    const msgsCol = await this.db.col<MessageDoc>("playground_messages");
+    const threads = await threadsCol.find({ user_id: userId }, { session: this.db.session() }).toArray();
+    const ids = threads.map((t) => t._id);
+    if (ids.length === 0) return 0;
+    await msgsCol.deleteMany({ thread_id: { $in: ids } }, { session: this.db.session() });
+    const res = await threadsCol.deleteMany({ user_id: userId }, { session: this.db.session() });
+    return res.deletedCount;
   }
 }

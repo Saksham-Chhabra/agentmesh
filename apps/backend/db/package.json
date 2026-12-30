@@ -16,6 +16,10 @@
     "migrate": "tsx src/cli-migrate.ts"
   },
   "dependencies": {
-    "@agentmesh/shared": "*"
+    "@agentmesh/shared": "*",
+    "mongodb": "^7.10.1"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^12.1.0"
   }
 }

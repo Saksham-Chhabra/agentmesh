@@ -5,7 +5,7 @@ import type { ValidatedSession } from "@agentmesh/db";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../../../..");
 
-export type MailProviderMode = "dev_outbox" | "resend" | "disabled";
+export type MailProviderMode = "dev_outbox" | "resend" | "smtp" | "disabled";
 export type PaymentMode = "simulated" | "stripe" | "unavailable";
 
 export interface AppConfig {
@@ -31,6 +31,11 @@ export interface AppConfig {
   mailProvider: MailProviderMode;
   mailFrom: string;
   resendApiKey?: string;
+  smtpHost?: string;
+  smtpPort: number;
+  smtpSecure: boolean;
+  smtpUser?: string;
+  smtpPass?: string;
   paymentProvider: "stripe" | null;
   paymentMode: PaymentMode;
   stripeSecretKey?: string;
@@ -56,14 +61,26 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const webAppUrl = (env.WEB_APP_URL ?? corsAllowedOrigins[0] ?? "http://localhost:5173").replace(/\/+$/, "");
 
   const resendApiKey = env.RESEND_API_KEY?.trim() || undefined;
+  const smtpHost = env.SMTP_HOST?.trim() || undefined;
+  const rawSmtpPort = Number(env.SMTP_PORT ?? 587);
+  const smtpPort = Number.isFinite(rawSmtpPort) && rawSmtpPort > 0 && rawSmtpPort <= 65535 ? rawSmtpPort : 587;
+  const smtpSecure = env.SMTP_SECURE === "true" || (env.SMTP_SECURE !== "false" && smtpPort === 465);
+  const smtpUser = env.SMTP_USER?.trim() || undefined;
+  const smtpPass = env.SMTP_PASS?.trim() || undefined;
+  const smtpConfigured = Boolean(smtpHost && smtpUser && smtpPass);
+
   const rawMailProvider = env.MAIL_PROVIDER?.trim().toLowerCase();
   let mailProvider: MailProviderMode;
   if (rawMailProvider === "resend") {
     mailProvider = resendApiKey ? "resend" : "disabled";
+  } else if (rawMailProvider === "smtp") {
+    mailProvider = smtpConfigured ? "smtp" : "disabled";
   } else if (rawMailProvider === "dev_outbox" && !isProd) {
     mailProvider = "dev_outbox";
   } else if (rawMailProvider === "disabled") {
     mailProvider = "disabled";
+  } else if (smtpConfigured) {
+    mailProvider = "smtp";
   } else if (resendApiKey) {
     mailProvider = "resend";
   } else {
@@ -105,11 +122,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     sessionTtlHours: Number(env.SESSION_TTL_HOURS ?? 168),
     cookieSecure: env.COOKIE_SECURE === "true" || isProd,
     databasePath:
-      env.DATABASE_PATH === ":memory:"
+      env.MONGODB_URI?.trim() ||
+      env.DATABASE_URL?.trim() ||
+      (env.DATABASE_PATH === ":memory:"
         ? ":memory:"
-        : env.DATABASE_PATH
-          ? path.resolve(REPO_ROOT, env.DATABASE_PATH)
-          : path.resolve(REPO_ROOT, "data/agentmesh.sqlite"),
+        : "mongodb://127.0.0.1:27017/agentmesh?directConnection=true"),
     rateLimitMax: Number(env.RATE_LIMIT_MAX ?? 120),
     rateLimitWindowMs: Number(env.RATE_LIMIT_WINDOW_MS ?? 60_000),
     authRateLimitMax: Number(env.AUTH_RATE_LIMIT_MAX ?? 20),
@@ -119,8 +136,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     allowDevSeed: !isProd && env.ALLOW_DEV_SEED === "true",
     devSeedPassword: env.DEV_SEED_PASSWORD || "DevPass1234!",
     mailProvider,
-    mailFrom: env.MAIL_FROM?.trim() || "AgentMesh <no-reply@agentmesh.local>",
+    mailFrom: env.MAIL_FROM?.trim() || (smtpUser ? `AgentMesh <${smtpUser}>` : "AgentMesh <no-reply@agentmesh.local>"),
     resendApiKey,
+    smtpHost,
+    smtpPort,
+    smtpSecure,
+    smtpUser,
+    smtpPass,
     paymentProvider,
     paymentMode,
     stripeSecretKey,

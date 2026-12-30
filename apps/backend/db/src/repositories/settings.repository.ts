@@ -1,30 +1,37 @@
 import type { AgentMeshDatabase } from "../database.js";
 
+interface SettingDoc {
+  _id: string;
+  value: unknown;
+  updated_by_user_id: string | null;
+  updated_at: string;
+}
+
 export class PlatformSettingsRepository {
   constructor(private readonly db: AgentMeshDatabase) {}
 
-  public getAll(): Record<string, unknown> {
-    const rows = this.db.raw
-      .prepare("SELECT key, value_json FROM platform_settings")
-      .all<{ key: string; value_json: string }>();
+  public async getAll(): Promise<Record<string, unknown>> {
+    const col = await this.db.col<SettingDoc>("platform_settings");
+    const docs = await col.find({}, { session: this.db.session() }).toArray();
     const out: Record<string, unknown> = {};
-    for (const row of rows) {
-      out[row.key] = JSON.parse(row.value_json);
+    for (const doc of docs) {
+      out[doc._id] = doc.value;
     }
     return out;
   }
 
-  public set(key: string, value: unknown, updatedByUserId: string): void {
-    const now = new Date().toISOString();
-    this.db.raw
-      .prepare(
-        `INSERT INTO platform_settings (key, value_json, updated_by_user_id, updated_at)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(key) DO UPDATE SET
-           value_json = excluded.value_json,
-           updated_by_user_id = excluded.updated_by_user_id,
-           updated_at = excluded.updated_at`,
-      )
-      .run(key, JSON.stringify(value), updatedByUserId, now);
+  public async set(key: string, value: unknown, updatedByUserId: string): Promise<void> {
+    const col = await this.db.col<SettingDoc>("platform_settings");
+    await col.updateOne(
+      { _id: key },
+      {
+        $set: {
+          value,
+          updated_by_user_id: updatedByUserId,
+          updated_at: new Date().toISOString(),
+        },
+      },
+      { upsert: true, session: this.db.session() },
+    );
   }
 }

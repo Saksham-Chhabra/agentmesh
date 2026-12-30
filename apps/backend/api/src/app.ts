@@ -31,7 +31,12 @@ import { registerPlaygroundRoutes } from "./routes/playground.js";
 import { registerPublishRoutes } from "./routes/publish.js";
 import { registerStudioRoutes } from "./routes/studio.js";
 import { generateSessionToken, hashPassword, hashSessionToken, verifyPassword } from "./security.js";
-import { buildVerificationEmail, createMailService, type MailService } from "./services/mail.js";
+import {
+  buildVerificationEmail,
+  createMailService,
+  type MailService,
+  type SmtpTransporterLike,
+} from "./services/mail.js";
 
 export interface BuiltApp {
   app: FastifyInstance;
@@ -44,26 +49,27 @@ export async function buildApp(options?: {
   config?: Partial<AppConfig>;
   db?: AgentMeshDatabase;
   fetchImpl?: typeof fetch;
+  smtpTransporter?: SmtpTransporterLike;
 }): Promise<BuiltApp> {
   const baseConfig = loadConfig(options?.config?.env ?? process.env);
   const config: AppConfig = { ...baseConfig, ...options?.config };
 
   const db = options?.db ?? new AgentMeshDatabase(config.databasePath);
-  db.migrate();
+  await db.migrate();
 
   const users = new UserRepository(db);
   const sessions = new SessionRepository(db);
   const authTokens = new AuthTokenRepository(db);
   const wallets = new WalletRepository(db);
   const audits = new AuditRepository(db);
-  const mail = createMailService(config, options?.fetchImpl);
+  const mail = createMailService(config, options?.fetchImpl, options?.smtpTransporter);
 
   // Optional explicit opt-in admin seed from environment variables only.
   if (config.seedAdminEmail && config.seedAdminPassword) {
-    const existing = users.findByEmailWithSecret(config.seedAdminEmail);
+    const existing = await users.findByEmailWithSecret(config.seedAdminEmail);
     if (!existing) {
       const passwordHash = await hashPassword(config.seedAdminPassword);
-      users.createWithWallet({
+      await users.createWithWallet({
         email: config.seedAdminEmail,
         displayName: config.seedAdminName ?? "Platform Admin",
         role: "admin",
@@ -80,10 +86,10 @@ export async function buildApp(options?: {
       { email: "admin@agentmesh.dev", displayName: "Dev Admin", role: "admin" },
     ];
     for (const acct of devSeedAccounts) {
-      if (!users.findByEmailWithSecret(acct.email)) {
+      if (!(await users.findByEmailWithSecret(acct.email))) {
         const passwordHash = await hashPassword(config.devSeedPassword);
-        const created = users.createWithWallet({ ...acct, passwordHash });
-        users.markEmailVerified(created.id);
+        const created = await users.createWithWallet({ ...acct, passwordHash });
+        await users.markEmailVerified(created.id);
       }
     }
   }
@@ -227,7 +233,7 @@ export async function buildApp(options?: {
       await reply.code(401).send({ error: "UNAUTHORIZED", message: "Authentication required." });
       return;
     }
-    const session = sessions.findActiveByTokenHash(hashSessionToken(rawToken));
+    const session = await sessions.findActiveByTokenHash(hashSessionToken(rawToken));
     if (!session) {
       clearSessionCookie(reply);
       await reply.code(401).send({ error: "UNAUTHORIZED", message: "Session is invalid or expired." });
@@ -246,7 +252,7 @@ export async function buildApp(options?: {
       const session = request.authSession!;
       if (!hasRole(session.role, allowed)) {
         const meta = requestMeta(request);
-        audits.record({
+        await audits.record({
           actorUserId: session.userId,
           action: "authorization.denied",
           resourceType: "route",
@@ -268,7 +274,7 @@ export async function buildApp(options?: {
   // Public Health & WWAW Discovery Endpoints
   // ---------------------------------------------------------------------------
   app.get("/health", async () => {
-    const dbOk = db.ping();
+    const dbOk = await db.ping();
     return {
       service: "agentmesh-api",
       status: dbOk ? "ok" : "degraded",
@@ -296,11 +302,11 @@ export async function buildApp(options?: {
     },
     async (request, reply) => {
       const body = RegisterRequestSchema.parse(request.body);
-      const existing = users.findByEmailWithSecret(body.email);
+      const existing = await users.findByEmailWithSecret(body.email);
       const meta = requestMeta(request);
 
       if (existing) {
-        audits.record({
+        await audits.record({
           actorUserId: null,
           action: "auth.register",
           resourceType: "user",
@@ -316,7 +322,7 @@ export async function buildApp(options?: {
       }
 
       const passwordHash = await hashPassword(body.password);
-      const user = users.createWithWallet({
+      const user = await users.createWithWallet({
         email: body.email,
         displayName: body.displayName,
         role: body.role,
@@ -324,7 +330,7 @@ export async function buildApp(options?: {
       });
 
       const { rawToken, tokenHash } = generateSessionToken();
-      const session = sessions.create({
+      const session = await sessions.create({
         userId: user.id,
         tokenHash,
         ttlHours: config.sessionTtlHours,
@@ -338,7 +344,7 @@ export async function buildApp(options?: {
       let emailVerificationSent = false;
       if (mail.mode !== "disabled") {
         const verifyPair = generateSessionToken();
-        authTokens.create({
+        await authTokens.create({
           userId: user.id,
           purpose: "email_verify",
           tokenHash: verifyPair.tokenHash,
@@ -353,7 +359,7 @@ export async function buildApp(options?: {
         }
       }
 
-      audits.record({
+      await audits.record({
         actorUserId: user.id,
         action: "auth.register",
         resourceType: "user",
@@ -366,7 +372,7 @@ export async function buildApp(options?: {
 
       return reply.code(201).send({
         user,
-        wallet: wallets.findByUserId(user.id),
+        wallet: await wallets.findByUserId(user.id),
         emailVerificationSent,
         session: {
           id: session.id,
@@ -387,10 +393,10 @@ export async function buildApp(options?: {
     async (request, reply) => {
       const body = LoginRequestSchema.parse(request.body);
       const meta = requestMeta(request);
-      const found = users.findByEmailWithSecret(body.email);
+      const found = await users.findByEmailWithSecret(body.email);
 
       if (!found || !found.isActive || !(await verifyPassword(body.password, found.passwordHash))) {
-        audits.record({
+        await audits.record({
           actorUserId: found?.id ?? null,
           action: "auth.login",
           resourceType: "user",
@@ -407,7 +413,7 @@ export async function buildApp(options?: {
       }
 
       const { rawToken, tokenHash } = generateSessionToken();
-      const session = sessions.create({
+      const session = await sessions.create({
         userId: found.id,
         tokenHash,
         ttlHours: config.sessionTtlHours,
@@ -416,7 +422,7 @@ export async function buildApp(options?: {
       });
 
       setSessionCookie(reply, rawToken);
-      audits.record({
+      await audits.record({
         actorUserId: found.id,
         action: "auth.login",
         resourceType: "session",
@@ -429,7 +435,7 @@ export async function buildApp(options?: {
       const { passwordHash: _omitted, ...publicUser } = found;
       return {
         user: publicUser,
-        wallet: wallets.findByUserId(found.id),
+        wallet: await wallets.findByUserId(found.id),
         session: {
           id: session.id,
           expiresAt: session.expiresAt,
@@ -442,9 +448,9 @@ export async function buildApp(options?: {
   app.post("/api/v1/auth/logout", { preHandler: requireAuth }, async (request, reply) => {
     const session = request.authSession!;
     const meta = requestMeta(request);
-    sessions.revokeByIdForUser(session.sessionId, session.userId);
+    await sessions.revokeByIdForUser(session.sessionId, session.userId);
     clearSessionCookie(reply);
-    audits.record({
+    await audits.record({
       actorUserId: session.userId,
       action: "auth.logout",
       resourceType: "session",
@@ -459,9 +465,9 @@ export async function buildApp(options?: {
   app.post("/api/v1/auth/logout-all", { preHandler: requireAuth }, async (request, reply) => {
     const session = request.authSession!;
     const meta = requestMeta(request);
-    const revokedCount = sessions.revokeAllForUser(session.userId);
+    const revokedCount = await sessions.revokeAllForUser(session.userId);
     clearSessionCookie(reply);
-    audits.record({
+    await audits.record({
       actorUserId: session.userId,
       action: "auth.logout_all",
       resourceType: "user",
@@ -479,32 +485,32 @@ export async function buildApp(options?: {
     if (!rawToken) {
       return { authenticated: false, user: null, wallet: null, currentSessionId: null };
     }
-    const session = sessions.findActiveByTokenHash(hashSessionToken(rawToken));
+    const session = await sessions.findActiveByTokenHash(hashSessionToken(rawToken));
     if (!session) {
       return { authenticated: false, user: null, wallet: null, currentSessionId: null };
     }
-    const user = users.findById(session.userId);
+    const user = await users.findById(session.userId);
     if (!user) {
       return { authenticated: false, user: null, wallet: null, currentSessionId: null };
     }
     return {
       authenticated: true,
       user,
-      wallet: wallets.findByUserId(user.id),
+      wallet: await wallets.findByUserId(user.id),
       currentSessionId: session.sessionId,
     };
   });
 
   app.get("/api/v1/auth/me", { preHandler: requireAuth }, async (request, reply) => {
     const session = request.authSession!;
-    const user = users.findById(session.userId);
+    const user = await users.findById(session.userId);
     if (!user) {
       clearSessionCookie(reply);
       return reply.code(401).send({ error: "UNAUTHORIZED", message: "Account no longer exists." });
     }
     return {
       user,
-      wallet: wallets.findByUserId(user.id),
+      wallet: await wallets.findByUserId(user.id),
       currentSessionId: session.sessionId,
     };
   });
@@ -512,7 +518,7 @@ export async function buildApp(options?: {
   app.get("/api/v1/auth/sessions", { preHandler: requireAuth }, async (request) => {
     const session = request.authSession!;
     return {
-      sessions: sessions.listActiveByUser(session.userId, session.sessionId),
+      sessions: await sessions.listActiveByUser(session.userId, session.sessionId),
     };
   });
 
@@ -521,7 +527,7 @@ export async function buildApp(options?: {
     { preHandler: requireAuth },
     async (request, reply) => {
       const session = request.authSession!;
-      const revoked = sessions.revokeByIdForUser(request.params.sessionId, session.userId);
+      const revoked = await sessions.revokeByIdForUser(request.params.sessionId, session.userId);
       if (!revoked) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Active session not found." });
       }
@@ -529,7 +535,7 @@ export async function buildApp(options?: {
         clearSessionCookie(reply);
       }
       const meta = requestMeta(request);
-      audits.record({
+      await audits.record({
         actorUserId: session.userId,
         action: "auth.session_revoke",
         resourceType: "session",
@@ -542,15 +548,12 @@ export async function buildApp(options?: {
     },
   );
 
-  // ---------------------------------------------------------------------------
-  // Admin Governance Routes (RBAC: admin only)
-  // ---------------------------------------------------------------------------
   app.get(
     "/api/v1/admin/users",
     { preHandler: [requireAuth, requireRole(["admin"])] },
     async (request) => {
       const { limit, offset } = PaginationQuerySchema.parse(request.query);
-      return users.list(limit, offset);
+      return await users.list(limit, offset);
     },
   );
 
@@ -560,12 +563,12 @@ export async function buildApp(options?: {
     async (request, reply) => {
       const body = UpdateUserRoleRequestSchema.parse(request.body);
       const actor = request.authSession!;
-      const updated = users.updateRole(request.params.userId, body.role);
+      const updated = await users.updateRole(request.params.userId, body.role);
       if (!updated) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "User not found." });
       }
       const meta = requestMeta(request);
-      audits.record({
+      await audits.record({
         actorUserId: actor.userId,
         action: "admin.user_role_updated",
         resourceType: "user",
@@ -586,7 +589,7 @@ export async function buildApp(options?: {
       const { limit, offset } = PaginationQuerySchema.parse(request.query);
       const q = request.query as { action?: string };
       const action = typeof q.action === "string" && q.action.trim() ? q.action.trim() : undefined;
-      return audits.list(limit, offset, action);
+      return await audits.list(limit, offset, action);
     },
   );
 
@@ -605,10 +608,10 @@ export async function buildApp(options?: {
     config,
     requireAuth,
     requireRole,
-    extractOptionalSession: (request) => {
+    extractOptionalSession: async (request) => {
       const rawToken = extractToken(request);
       if (!rawToken) return null;
-      const session = sessions.findActiveByTokenHash(hashSessionToken(rawToken));
+      const session = await sessions.findActiveByTokenHash(hashSessionToken(rawToken));
       return session ? { userId: session.userId, role: session.role } : null;
     },
   });
@@ -633,7 +636,7 @@ export async function buildApp(options?: {
 
   // Graceful DB shutdown when Fastify closes
   app.addHook("onClose", async () => {
-    db.close();
+    await db.close();
   });
 
   return { app, db, config, mail };

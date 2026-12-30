@@ -1,4 +1,5 @@
 import type { AgentMeshDatabase } from "../database.js";
+import type { NetworkDoc } from "./network.repository.js";
 
 export interface DeveloperAnalyticsPayload {
   networks: {
@@ -48,165 +49,183 @@ export interface DeveloperAnalyticsPayload {
   }>;
 }
 
+interface ExecDoc {
+  _id: string;
+  network_id: string | null;
+  network_version: string | null;
+  caller_user_id: string | null;
+  runtime_mode: string;
+  model_id: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  latency_ms: number;
+  status: string;
+  error_code: string | null;
+  cost_microcredits: number;
+  created_at: string;
+}
+
+interface EarningDoc {
+  creator_user_id: string;
+  gross_microcredits: number;
+  platform_fee_microcredits: number;
+  net_microcredits: number;
+}
+
+interface UsageDoc {
+  provider_cost_microusd: number;
+  charged_microcredits: number;
+}
+
 export class AnalyticsRepository {
   constructor(private readonly db: AgentMeshDatabase) {}
 
-  public getDeveloperAnalytics(ownerUserId: string): DeveloperAnalyticsPayload {
-    const netCounts = this.db.raw
-      .prepare("SELECT status, COUNT(*) AS count FROM networks WHERE owner_user_id = ? GROUP BY status")
-      .all<{ status: string; count: number }>(ownerUserId);
+  public async getDeveloperAnalytics(ownerUserId: string): Promise<DeveloperAnalyticsPayload> {
+    const [netsCol, execsCol, earningsCol] = await Promise.all([
+      this.db.col<NetworkDoc>("networks"),
+      this.db.col<ExecDoc>("execution_logs"),
+      this.db.col<EarningDoc>("creator_earnings"),
+    ]);
 
-    const statusMap = new Map(netCounts.map((r) => [r.status, Number(r.count)]));
-    const published = statusMap.get("published") ?? 0;
-    const draft = statusMap.get("draft") ?? 0;
-    const archived = statusMap.get("archived") ?? 0;
-    const suspended = statusMap.get("suspended") ?? 0;
+    const ownedNets = await netsCol
+      .find({ owner_user_id: ownerUserId }, { session: this.db.session() })
+      .toArray();
+    const slugByNetId = new Map(ownedNets.map((n) => [n._id, n.slug]));
+    const netIds = ownedNets.map((n) => n._id);
 
-    const execSummary = this.db.raw
-      .prepare(
-        `SELECT COUNT(*) AS total,
-                SUM(CASE WHEN e.status = 'success' THEN 1 ELSE 0 END) AS succeeded,
-                SUM(CASE WHEN e.status != 'success' THEN 1 ELSE 0 END) AS failed,
-                AVG(e.latency_ms) AS avg_latency,
-                COUNT(DISTINCT e.caller_user_id) AS active_callers,
-                SUM(e.input_tokens) AS in_tok,
-                SUM(e.output_tokens) AS out_tok
-         FROM execution_logs e
-         INNER JOIN networks n ON n.id = e.network_id
-         WHERE n.owner_user_id = ?`,
-      )
-      .get<{
-        total: number;
-        succeeded: number | null;
-        failed: number | null;
-        avg_latency: number | null;
-        active_callers: number;
-        in_tok: number | null;
-        out_tok: number | null;
-      }>(ownerUserId);
+    const statusCounts = { published: 0, draft: 0, archived: 0, suspended: 0 };
+    for (const n of ownedNets) {
+      if (n.status in statusCounts) statusCounts[n.status]++;
+    }
 
-    const total = Number(execSummary?.total ?? 0);
-    const succeeded = Number(execSummary?.succeeded ?? 0);
-    const failed = Number(execSummary?.failed ?? 0);
+    const execDocs =
+      netIds.length > 0
+        ? await execsCol
+            .find({ network_id: { $in: netIds } }, { session: this.db.session() })
+            .sort({ created_at: -1 })
+            .toArray()
+        : [];
 
-    const breakdownRows = this.db.raw
-      .prepare(
-        `SELECT COALESCE(e.model_id, 'unknown') AS model_id,
-                COUNT(*) AS executions,
-                SUM(e.input_tokens) AS in_tok,
-                SUM(e.output_tokens) AS out_tok,
-                SUM(e.cost_microcredits) AS revenue
-         FROM execution_logs e
-         INNER JOIN networks n ON n.id = e.network_id
-         WHERE n.owner_user_id = ?
-         GROUP BY COALESCE(e.model_id, 'unknown')
-         ORDER BY executions DESC`,
-      )
-      .all<{
-        model_id: string;
-        executions: number;
-        in_tok: number | null;
-        out_tok: number | null;
-        revenue: number | null;
-      }>(ownerUserId);
+    const total = execDocs.length;
+    let succeeded = 0;
+    let failed = 0;
+    let latencySum = 0;
+    let inTok = 0;
+    let outTok = 0;
+    const callers = new Set<string>();
+    const byModel = new Map<
+      string,
+      { modelId: string; executions: number; inputTokens: number; outputTokens: number; revenueMicrocredits: number }
+    >();
 
-    const earningsRow = this.db.raw
-      .prepare(
-        `SELECT SUM(gross_microcredits) AS gross,
-                SUM(platform_fee_microcredits) AS fee,
-                SUM(net_microcredits) AS net
-         FROM creator_earnings
-         WHERE creator_user_id = ?`,
-      )
-      .get<{ gross: number | null; fee: number | null; net: number | null }>(ownerUserId);
+    for (const e of execDocs) {
+      if (e.status === "success") succeeded++;
+      else failed++;
+      latencySum += Number(e.latency_ms ?? 0);
+      inTok += Number(e.input_tokens ?? 0);
+      outTok += Number(e.output_tokens ?? 0);
+      if (e.caller_user_id) callers.add(e.caller_user_id);
 
-    const recentRows = this.db.raw
-      .prepare(
-        `SELECT e.id, n.slug AS network_slug, e.network_version, e.runtime_mode,
-                e.model_id, e.input_tokens, e.output_tokens, e.latency_ms,
-                e.status, e.error_code, e.cost_microcredits, e.created_at
-         FROM execution_logs e
-         INNER JOIN networks n ON n.id = e.network_id
-         WHERE n.owner_user_id = ?
-         ORDER BY e.created_at DESC
-         LIMIT 20`,
-      )
-      .all<Record<string, unknown>>(ownerUserId);
+      const mKey = e.model_id ?? "unknown";
+      const cur = byModel.get(mKey) ?? {
+        modelId: mKey,
+        executions: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        revenueMicrocredits: 0,
+      };
+      cur.executions++;
+      cur.inputTokens += Number(e.input_tokens ?? 0);
+      cur.outputTokens += Number(e.output_tokens ?? 0);
+      cur.revenueMicrocredits += Number(e.cost_microcredits ?? 0);
+      byModel.set(mKey, cur);
+    }
+
+    const earningDocs = await earningsCol
+      .find({ creator_user_id: ownerUserId }, { session: this.db.session() })
+      .toArray();
+    const earnings = earningDocs.reduce(
+      (acc, cur) => ({
+        grossMicrocredits: acc.grossMicrocredits + Number(cur.gross_microcredits ?? 0),
+        platformFeeMicrocredits: acc.platformFeeMicrocredits + Number(cur.platform_fee_microcredits ?? 0),
+        netMicrocredits: acc.netMicrocredits + Number(cur.net_microcredits ?? 0),
+      }),
+      { grossMicrocredits: 0, platformFeeMicrocredits: 0, netMicrocredits: 0 },
+    );
 
     return {
       networks: {
-        total: published + draft + archived + suspended,
-        published,
-        draft,
-        archived,
-        suspended,
+        total: ownedNets.length,
+        ...statusCounts,
       },
       executions: {
         total,
         succeeded,
         failed,
         errorRate: total > 0 ? Number(((failed / total) * 100).toFixed(2)) : 0,
-        avgLatencyMs: Math.round(Number(execSummary?.avg_latency ?? 0)),
-        activeCallers: Number(execSummary?.active_callers ?? 0),
+        avgLatencyMs: total > 0 ? Math.round(latencySum / total) : 0,
+        activeCallers: callers.size,
       },
       tokens: {
-        inputTokens: Number(execSummary?.in_tok ?? 0),
-        outputTokens: Number(execSummary?.out_tok ?? 0),
+        inputTokens: inTok,
+        outputTokens: outTok,
       },
-      modelBreakdown: breakdownRows.map((r) => ({
-        modelId: r.model_id,
-        executions: Number(r.executions),
-        inputTokens: Number(r.in_tok ?? 0),
-        outputTokens: Number(r.out_tok ?? 0),
-        revenueMicrocredits: Number(r.revenue ?? 0),
-      })),
-      earnings: {
-        grossMicrocredits: Number(earningsRow?.gross ?? 0),
-        platformFeeMicrocredits: Number(earningsRow?.fee ?? 0),
-        netMicrocredits: Number(earningsRow?.net ?? 0),
-      },
-      recentExecutions: recentRows.map((r) => ({
-        id: String(r.id),
-        networkSlug: r.network_slug ? String(r.network_slug) : null,
-        networkVersion: r.network_version ? String(r.network_version) : null,
-        runtimeMode: String(r.runtime_mode),
-        modelId: r.model_id ? String(r.model_id) : null,
+      modelBreakdown: [...byModel.values()].sort((a, b) => b.executions - a.executions),
+      earnings,
+      recentExecutions: execDocs.slice(0, 20).map((r) => ({
+        id: r._id,
+        networkSlug: r.network_id ? (slugByNetId.get(r.network_id) ?? null) : null,
+        networkVersion: r.network_version ?? null,
+        runtimeMode: r.runtime_mode,
+        modelId: r.model_id ?? null,
         inputTokens: Number(r.input_tokens ?? 0),
         outputTokens: Number(r.output_tokens ?? 0),
         latencyMs: Number(r.latency_ms ?? 0),
-        status: String(r.status),
-        errorCode: r.error_code ? String(r.error_code) : null,
+        status: r.status,
+        errorCode: r.error_code ?? null,
         costMicrocredits: Number(r.cost_microcredits ?? 0),
-        createdAt: String(r.created_at),
+        createdAt: r.created_at,
       })),
     };
   }
 
-  public getAdminOverview(): {
+  public async getAdminOverview(): Promise<{
     totalUsers: number;
     totalNetworks: number;
     suspendedNetworks: number;
     totalExecutions: number;
     providerCostMicrousd: number;
     chargedMicrocredits: number;
-  } {
-    const users = this.db.raw.prepare("SELECT COUNT(*) AS c FROM users").get<{ c: number }>();
-    const nets = this.db.raw.prepare("SELECT COUNT(*) AS c FROM networks").get<{ c: number }>();
-    const susp = this.db.raw
-      .prepare("SELECT COUNT(*) AS c FROM networks WHERE status = 'suspended'")
-      .get<{ c: number }>();
-    const execs = this.db.raw.prepare("SELECT COUNT(*) AS c FROM execution_logs").get<{ c: number }>();
-    const usage = this.db.raw
-      .prepare("SELECT SUM(provider_cost_microusd) AS cost, SUM(charged_microcredits) AS charged FROM token_usage_records")
-      .get<{ cost: number | null; charged: number | null }>();
+  }> {
+    const [usersCol, netsCol, execsCol, usageCol] = await Promise.all([
+      this.db.col("users"),
+      this.db.col<NetworkDoc>("networks"),
+      this.db.col("execution_logs"),
+      this.db.col<UsageDoc>("token_usage_records"),
+    ]);
+
+    const [totalUsers, totalNetworks, suspendedNetworks, totalExecutions, usageDocs] = await Promise.all([
+      usersCol.countDocuments({}, { session: this.db.session() }),
+      netsCol.countDocuments({}, { session: this.db.session() }),
+      netsCol.countDocuments({ status: "suspended" }, { session: this.db.session() }),
+      execsCol.countDocuments({}, { session: this.db.session() }),
+      usageCol.find({}, { session: this.db.session() }).toArray(),
+    ]);
+
+    let providerCostMicrousd = 0;
+    let chargedMicrocredits = 0;
+    for (const u of usageDocs) {
+      providerCostMicrousd += Number(u.provider_cost_microusd ?? 0);
+      chargedMicrocredits += Number(u.charged_microcredits ?? 0);
+    }
 
     return {
-      totalUsers: Number(users?.c ?? 0),
-      totalNetworks: Number(nets?.c ?? 0),
-      suspendedNetworks: Number(susp?.c ?? 0),
-      totalExecutions: Number(execs?.c ?? 0),
-      providerCostMicrousd: Number(usage?.cost ?? 0),
-      chargedMicrocredits: Number(usage?.charged ?? 0),
+      totalUsers,
+      totalNetworks,
+      suspendedNetworks,
+      totalExecutions,
+      providerCostMicrousd,
+      chargedMicrocredits,
     };
   }
 }

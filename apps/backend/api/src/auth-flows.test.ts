@@ -277,3 +277,68 @@ test("Resend mail adapter posts to official API endpoint with bearer key", async
     await app.close();
   }
 });
+
+test("SMTP mail adapter sends real verification email and honors one-time verify token", async () => {
+  const sent: Array<{ from?: string; to?: string; subject?: string; text?: string }> = [];
+  const fakeTransporter = {
+    async sendMail(opts: { from?: string; to?: string; subject?: string; text?: string }) {
+      sent.push(opts);
+      return { messageId: "<smtp-msg-1@example.com>" };
+    },
+  };
+
+  const { app } = await buildApp({
+    smtpTransporter: fakeTransporter as never,
+    config: {
+      nodeEnv: "production",
+      databasePath: ":memory:",
+      env: {
+        NODE_ENV: "production",
+        MAIL_PROVIDER: "smtp",
+        SMTP_HOST: "smtp.gmail.com",
+        SMTP_PORT: "465",
+        SMTP_SECURE: "true",
+        SMTP_USER: "demo@gmail.com",
+        SMTP_PASS: "abcd efgh ijkl mnop",
+        WEB_APP_URL: "https://agentmesh.example",
+      },
+    },
+  });
+
+  try {
+    const sys = await app.inject({ method: "GET", url: "/api/v1/system/config" });
+    assert.equal(sys.statusCode, 200);
+    assert.equal(sys.json().auth.mailMode, "smtp");
+    assert.equal(sys.json().auth.devOutboxAvailable, false);
+
+    const reg = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/register",
+      payload: {
+        email: "smtpuser@example.com",
+        password: "StrongPassword123",
+        displayName: "SMTP User",
+        role: "consumer",
+      },
+    });
+    assert.equal(reg.statusCode, 201);
+    assert.equal(reg.json().emailVerificationSent, true);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0]?.to, "smtpuser@example.com");
+    assert.equal(sent[0]?.from, "AgentMesh <demo@gmail.com>");
+
+    const urlMatch = sent[0]?.text?.match(/https:\/\/agentmesh\.example\/verify-email\?token=[^\s]+/);
+    assert.ok(urlMatch, "Verification email must include verify-email link");
+    const token = new URL(urlMatch[0]).searchParams.get("token")!;
+
+    const verify = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/verify-email",
+      payload: { token },
+    });
+    assert.equal(verify.statusCode, 200);
+    assert.ok(verify.json().user.emailVerifiedAt);
+  } finally {
+    await app.close();
+  }
+});

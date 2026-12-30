@@ -6,8 +6,8 @@ import type {
 } from "@agentmesh/shared";
 import type { AgentMeshDatabase } from "../database.js";
 
-interface NetworkRow {
-  id: string;
+export interface NetworkDoc {
+  _id: string;
   owner_user_id: string;
   slug: string;
   title: string;
@@ -23,68 +23,88 @@ interface NetworkRow {
   max_execution_seconds: number;
   max_steps: number;
   max_budget_microcredits: number;
-  draft_definition_json: string | null;
+  draft_definition: NetworkDraftDefinition | null;
   draft_hocon: string | null;
-  draft_links_json: string | null;
-  last_validation_json: string | null;
+  draft_links: Record<string, unknown> | null;
+  last_validation: NetworkValidationResult | null;
   created_at: string;
   updated_at: string;
 }
 
-function mapNetwork(row: NetworkRow): StoredNetwork {
+interface DependencyDoc {
+  _id: string;
+  network_id: string;
+  source_agent_name: string;
+  target_type: "sub_agent" | "mcp_tool" | "peer_network";
+  target_ref: string;
+  created_at: string;
+}
+
+function mapNetwork(doc: NetworkDoc): StoredNetwork {
   return {
-    id: row.id,
-    ownerUserId: row.owner_user_id,
-    slug: row.slug,
-    title: row.title,
-    description: row.description,
-    category: row.category,
-    visibility: row.visibility,
-    frontAgent: row.front_agent,
-    pricingMode: row.pricing_mode,
-    priceMicrocredits: Number(row.price_microcredits),
-    latestPublishedVersion: row.latest_published_version,
-    status: row.status,
-    maxDelegationDepth: Number(row.max_delegation_depth),
-    maxExecutionSeconds: Number(row.max_execution_seconds),
-    maxSteps: Number(row.max_steps),
-    maxBudgetMicrocredits: Number(row.max_budget_microcredits),
-    draftDefinition: row.draft_definition_json
-      ? (JSON.parse(row.draft_definition_json) as NetworkDraftDefinition)
-      : null,
-    draftHocon: row.draft_hocon,
-    draftLinks: row.draft_links_json ? (JSON.parse(row.draft_links_json) as Record<string, unknown>) : null,
-    lastValidation: row.last_validation_json
-      ? (JSON.parse(row.last_validation_json) as NetworkValidationResult)
-      : null,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    id: doc._id,
+    ownerUserId: doc.owner_user_id,
+    slug: doc.slug,
+    title: doc.title,
+    description: doc.description,
+    category: doc.category,
+    visibility: doc.visibility,
+    frontAgent: doc.front_agent,
+    pricingMode: doc.pricing_mode,
+    priceMicrocredits: Number(doc.price_microcredits),
+    latestPublishedVersion: doc.latest_published_version,
+    status: doc.status,
+    maxDelegationDepth: Number(doc.max_delegation_depth),
+    maxExecutionSeconds: Number(doc.max_execution_seconds),
+    maxSteps: Number(doc.max_steps),
+    maxBudgetMicrocredits: Number(doc.max_budget_microcredits),
+    draftDefinition: doc.draft_definition ?? null,
+    draftHocon: doc.draft_hocon ?? null,
+    draftLinks: doc.draft_links ?? null,
+    lastValidation: doc.last_validation ?? null,
+    createdAt: doc.created_at,
+    updatedAt: doc.updated_at,
   };
 }
 
 export class NetworkRepository {
   constructor(private readonly db: AgentMeshDatabase) {}
 
-  private syncDependencies(networkId: string, draft: NetworkDraftDefinition, now: string): void {
-    this.db.raw.prepare("DELETE FROM agent_dependencies WHERE network_id = ?").run(networkId);
-    const insert = this.db.raw.prepare(
-      `INSERT OR IGNORE INTO agent_dependencies (id, network_id, source_agent_name, target_type, target_ref, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-    );
+  private async syncDependencies(
+    networkId: string,
+    draft: NetworkDraftDefinition,
+    now: string,
+  ): Promise<void> {
+    const col = await this.db.col<DependencyDoc>("agent_dependencies");
+    await col.deleteMany({ network_id: networkId }, { session: this.db.session() });
+
+    const seen = new Set<string>();
+    const docs: DependencyDoc[] = [];
+    const push = (src: string, type: DependencyDoc["target_type"], ref: string) => {
+      const key = `${src}|${type}|${ref}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      docs.push({
+        _id: crypto.randomUUID(),
+        network_id: networkId,
+        source_agent_name: src,
+        target_type: type,
+        target_ref: ref,
+        created_at: now,
+      });
+    };
+
     for (const agent of draft.agents) {
-      for (const target of agent.delegatesTo) {
-        insert.run(crypto.randomUUID(), networkId, agent.name, "sub_agent", target, now);
-      }
-      for (const tool of agent.mcpToolRefs) {
-        insert.run(crypto.randomUUID(), networkId, agent.name, "mcp_tool", tool, now);
-      }
-      for (const peer of agent.peerRefs) {
-        insert.run(crypto.randomUUID(), networkId, agent.name, "peer_network", peer, now);
-      }
+      for (const target of agent.delegatesTo) push(agent.name, "sub_agent", target);
+      for (const tool of agent.mcpToolRefs) push(agent.name, "mcp_tool", tool);
+      for (const peer of agent.peerRefs) push(agent.name, "peer_network", peer);
+    }
+    if (docs.length > 0) {
+      await col.insertMany(docs, { session: this.db.session() });
     }
   }
 
-  public create(input: {
+  public async create(input: {
     ownerUserId: string;
     slug: string;
     title: string;
@@ -97,79 +117,78 @@ export class NetworkRepository {
     draftHocon: string;
     draftLinks: Record<string, unknown> | null;
     validation: NetworkValidationResult;
-  }): StoredNetwork {
+  }): Promise<StoredNetwork> {
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
+    const doc: NetworkDoc = {
+      _id: id,
+      owner_user_id: input.ownerUserId,
+      slug: input.slug,
+      title: input.title,
+      description: input.description,
+      category: input.category,
+      visibility: input.visibility,
+      front_agent: input.draftDefinition.frontAgent,
+      pricing_mode: input.pricingMode,
+      price_microcredits: input.priceMicrocredits,
+      latest_published_version: null,
+      status: "draft",
+      max_delegation_depth: input.draftDefinition.maxDelegationDepth,
+      max_execution_seconds: input.draftDefinition.maxExecutionSeconds,
+      max_steps: input.draftDefinition.maxSteps,
+      max_budget_microcredits: input.draftDefinition.maxBudgetMicrocredits,
+      draft_definition: input.draftDefinition,
+      draft_hocon: input.draftHocon,
+      draft_links: input.draftLinks,
+      last_validation: input.validation,
+      created_at: now,
+      updated_at: now,
+    };
 
-    return this.db.transaction(() => {
-      this.db.raw
-        .prepare(
-          `INSERT INTO networks (
-            id, owner_user_id, slug, title, description, category, visibility, front_agent,
-            pricing_mode, price_microcredits, status, max_delegation_depth, max_execution_seconds,
-            max_steps, max_budget_microcredits, draft_definition_json, draft_hocon, draft_links_json,
-            last_validation_json, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          id,
-          input.ownerUserId,
-          input.slug,
-          input.title,
-          input.description,
-          input.category,
-          input.visibility,
-          input.draftDefinition.frontAgent,
-          input.pricingMode,
-          input.priceMicrocredits,
-          input.draftDefinition.maxDelegationDepth,
-          input.draftDefinition.maxExecutionSeconds,
-          input.draftDefinition.maxSteps,
-          input.draftDefinition.maxBudgetMicrocredits,
-          JSON.stringify(input.draftDefinition),
-          input.draftHocon,
-          input.draftLinks ? JSON.stringify(input.draftLinks) : null,
-          JSON.stringify(input.validation),
-          now,
-          now,
-        );
-
-      this.syncDependencies(id, input.draftDefinition, now);
-      return this.findById(id)!;
+    return this.db.transaction(async () => {
+      const col = await this.db.col<NetworkDoc>("networks");
+      await col.insertOne(doc, { session: this.db.session() });
+      await this.syncDependencies(id, input.draftDefinition, now);
+      return mapNetwork(doc);
     });
   }
 
-  public findById(id: string): StoredNetwork | null {
-    const row = this.db.raw.prepare("SELECT * FROM networks WHERE id = ?").get<NetworkRow>(id);
-    return row ? mapNetwork(row) : null;
+  public async findById(id: string): Promise<StoredNetwork | null> {
+    const col = await this.db.col<NetworkDoc>("networks");
+    const doc = await col.findOne({ _id: id }, { session: this.db.session() });
+    return doc ? mapNetwork(doc) : null;
   }
 
-  public findBySlug(slug: string): StoredNetwork | null {
-    const row = this.db.raw
-      .prepare("SELECT * FROM networks WHERE slug = ?")
-      .get<NetworkRow>(slug.trim().toLowerCase());
-    return row ? mapNetwork(row) : null;
+  public async findBySlug(slug: string): Promise<StoredNetwork | null> {
+    const col = await this.db.col<NetworkDoc>("networks");
+    const doc = await col.findOne({ slug: slug.trim().toLowerCase() }, { session: this.db.session() });
+    return doc ? mapNetwork(doc) : null;
   }
 
-  public listByOwner(ownerUserId: string): StoredNetwork[] {
-    const rows = this.db.raw
-      .prepare("SELECT * FROM networks WHERE owner_user_id = ? ORDER BY updated_at DESC")
-      .all<NetworkRow>(ownerUserId);
-    return rows.map(mapNetwork);
+  public async listByOwner(ownerUserId: string): Promise<StoredNetwork[]> {
+    const col = await this.db.col<NetworkDoc>("networks");
+    const docs = await col
+      .find({ owner_user_id: ownerUserId }, { session: this.db.session() })
+      .sort({ updated_at: -1 })
+      .toArray();
+    return docs.map(mapNetwork);
   }
 
-  public listAll(limit: number, offset: number): { items: StoredNetwork[]; total: number } {
-    const rows = this.db.raw
-      .prepare("SELECT * FROM networks ORDER BY updated_at DESC LIMIT ? OFFSET ?")
-      .all<NetworkRow>(limit, offset);
-    const totalRow = this.db.raw.prepare("SELECT COUNT(*) AS count FROM networks").get<{ count: number }>();
-    return {
-      items: rows.map(mapNetwork),
-      total: Number(totalRow?.count ?? 0),
-    };
+  public async listAll(limit: number, offset: number): Promise<{ items: StoredNetwork[]; total: number }> {
+    const col = await this.db.col<NetworkDoc>("networks");
+    const [docs, total] = await Promise.all([
+      col
+        .find({}, { session: this.db.session() })
+        .sort({ updated_at: -1 })
+        .skip(offset)
+        .limit(limit)
+        .toArray(),
+      col.countDocuments({}, { session: this.db.session() }),
+    ]);
+    return { items: docs.map(mapNetwork), total };
   }
 
-  public update(
+  public async update(
     id: string,
     patch: {
       title?: string;
@@ -184,74 +203,63 @@ export class NetworkRepository {
       draftLinks?: Record<string, unknown> | null;
       validation?: NetworkValidationResult;
     },
-  ): StoredNetwork | null {
-    const existing = this.findById(id);
+  ): Promise<StoredNetwork | null> {
+    const existing = await this.findById(id);
     if (!existing) return null;
     const now = new Date().toISOString();
 
-    return this.db.transaction(() => {
+    return this.db.transaction(async () => {
       const def = patch.draftDefinition ?? existing.draftDefinition;
-      this.db.raw
-        .prepare(
-          `UPDATE networks SET
-            title = ?, description = ?, category = ?, visibility = ?, front_agent = ?,
-            pricing_mode = ?, price_microcredits = ?, status = ?, max_delegation_depth = ?,
-            max_execution_seconds = ?, max_steps = ?, max_budget_microcredits = ?,
-            draft_definition_json = ?, draft_hocon = ?, draft_links_json = ?,
-            last_validation_json = ?, updated_at = ?
-           WHERE id = ?`,
-        )
-        .run(
-          patch.title ?? existing.title,
-          patch.description ?? existing.description,
-          patch.category ?? existing.category,
-          patch.visibility ?? existing.visibility,
-          def?.frontAgent ?? existing.frontAgent,
-          patch.pricingMode ?? existing.pricingMode,
-          patch.priceMicrocredits ?? existing.priceMicrocredits,
-          patch.status ?? existing.status,
-          def?.maxDelegationDepth ?? existing.maxDelegationDepth,
-          def?.maxExecutionSeconds ?? existing.maxExecutionSeconds,
-          def?.maxSteps ?? existing.maxSteps,
-          def?.maxBudgetMicrocredits ?? existing.maxBudgetMicrocredits,
-          def ? JSON.stringify(def) : null,
-          patch.draftHocon ?? existing.draftHocon,
-          patch.draftLinks !== undefined
-            ? patch.draftLinks
-              ? JSON.stringify(patch.draftLinks)
-              : null
-            : existing.draftLinks
-              ? JSON.stringify(existing.draftLinks)
-              : null,
-          patch.validation
-            ? JSON.stringify(patch.validation)
-            : existing.lastValidation
-              ? JSON.stringify(existing.lastValidation)
-              : null,
-          now,
-          id,
-        );
+      const col = await this.db.col<NetworkDoc>("networks");
+      const doc = await col.findOneAndUpdate(
+        { _id: id },
+        {
+          $set: {
+            title: patch.title ?? existing.title,
+            description: patch.description ?? existing.description,
+            category: patch.category ?? existing.category,
+            visibility: patch.visibility ?? existing.visibility,
+            front_agent: def?.frontAgent ?? existing.frontAgent,
+            pricing_mode: patch.pricingMode ?? existing.pricingMode,
+            price_microcredits: patch.priceMicrocredits ?? existing.priceMicrocredits,
+            status: patch.status ?? existing.status,
+            max_delegation_depth: def?.maxDelegationDepth ?? existing.maxDelegationDepth,
+            max_execution_seconds: def?.maxExecutionSeconds ?? existing.maxExecutionSeconds,
+            max_steps: def?.maxSteps ?? existing.maxSteps,
+            max_budget_microcredits: def?.maxBudgetMicrocredits ?? existing.maxBudgetMicrocredits,
+            draft_definition: def ?? null,
+            draft_hocon: patch.draftHocon ?? existing.draftHocon,
+            draft_links: patch.draftLinks !== undefined ? patch.draftLinks : existing.draftLinks,
+            last_validation: patch.validation ?? existing.lastValidation,
+            updated_at: now,
+          },
+        },
+        { returnDocument: "after", session: this.db.session() },
+      );
 
       if (patch.draftDefinition) {
-        this.syncDependencies(id, patch.draftDefinition, now);
+        await this.syncDependencies(id, patch.draftDefinition, now);
       }
-      return this.findById(id);
+      return doc ? mapNetwork(doc) : null;
     });
   }
 
-  public updateStatusAdmin(id: string, status: StoredNetwork["status"]): StoredNetwork | null {
-    const now = new Date().toISOString();
-    const res = this.db.raw
-      .prepare("UPDATE networks SET status = ?, updated_at = ? WHERE id = ?")
-      .run(status, now, id);
-    if (Number(res.changes) === 0) return null;
-    return this.findById(id);
+  public async updateStatusAdmin(id: string, status: StoredNetwork["status"]): Promise<StoredNetwork | null> {
+    const col = await this.db.col<NetworkDoc>("networks");
+    const doc = await col.findOneAndUpdate(
+      { _id: id },
+      { $set: { status, updated_at: new Date().toISOString() } },
+      { returnDocument: "after", session: this.db.session() },
+    );
+    return doc ? mapNetwork(doc) : null;
   }
 
-  public deleteByOwner(id: string, ownerUserId: string): boolean {
-    const res = this.db.raw
-      .prepare("DELETE FROM networks WHERE id = ? AND owner_user_id = ?")
-      .run(id, ownerUserId);
-    return Number(res.changes) > 0;
+  public async deleteByOwner(id: string, ownerUserId: string): Promise<boolean> {
+    const col = await this.db.col<NetworkDoc>("networks");
+    const res = await col.deleteOne({ _id: id, owner_user_id: ownerUserId }, { session: this.db.session() });
+    if (res.deletedCount === 0) return false;
+    const depsCol = await this.db.col<DependencyDoc>("agent_dependencies");
+    await depsCol.deleteMany({ network_id: id }, { session: this.db.session() });
+    return true;
   }
 }

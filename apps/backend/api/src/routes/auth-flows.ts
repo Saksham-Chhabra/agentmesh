@@ -79,18 +79,18 @@ export function registerAuthFlowRoutes(
     async (request, reply) => {
       const body = VerifyEmailRequestSchema.parse(request.body);
       const tokenHash = hashSessionToken(body.token);
-      const consumed = tokens.consumeValid(tokenHash, "email_verify");
+      const consumed = await tokens.consumeValid(tokenHash, "email_verify");
       if (!consumed) {
         return reply.code(400).send({
           error: "INVALID_TOKEN",
           message: "This verification link is invalid or has expired.",
         });
       }
-      const user = users.markEmailVerified(consumed.userId);
+      const user = await users.markEmailVerified(consumed.userId);
       if (!user) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Account not found." });
       }
-      audits.record({
+      await audits.record({
         actorUserId: user.id,
         action: "auth.email_verified",
         resourceType: "user",
@@ -109,14 +109,14 @@ export function registerAuthFlowRoutes(
       config: { rateLimit: { max: Math.max(5, Math.floor(config.authRateLimitMax / 2)), timeWindow: config.rateLimitWindowMs } },
     },
     async (request, reply) => {
-      const user = users.findById(request.authSession!.userId);
+      const user = await users.findById(request.authSession!.userId);
       if (!user) return reply.code(404).send({ error: "NOT_FOUND", message: "User not found." });
       if (user.emailVerifiedAt) {
         return { ok: true, alreadyVerified: true, sent: false };
       }
 
       const { rawToken, tokenHash } = generateSessionToken();
-      tokens.create({ userId: user.id, purpose: "email_verify", tokenHash, ttlMinutes: 24 * 60 });
+      await tokens.create({ userId: user.id, purpose: "email_verify", tokenHash, ttlMinutes: 24 * 60 });
       const verifyUrl = `${config.webAppUrl}/verify-email?token=${encodeURIComponent(rawToken)}`;
 
       try {
@@ -147,13 +147,13 @@ export function registerAuthFlowRoutes(
         });
       }
 
-      const user = users.findByEmailWithSecret(body.email);
+      const user = await users.findByEmailWithSecret(body.email);
       if (user && user.isActive) {
         const { rawToken, tokenHash } = generateSessionToken();
-        tokens.create({ userId: user.id, purpose: "password_reset", tokenHash, ttlMinutes: 60 });
+        await tokens.create({ userId: user.id, purpose: "password_reset", tokenHash, ttlMinutes: 60 });
         const resetUrl = `${config.webAppUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
         await mail.send(buildPasswordResetEmail(user.email, user.displayName, resetUrl));
-        audits.record({
+        await audits.record({
           actorUserId: user.id,
           action: "auth.password_reset_requested",
           resourceType: "user",
@@ -176,7 +176,7 @@ export function registerAuthFlowRoutes(
     async (request, reply) => {
       const body = ResetPasswordRequestSchema.parse(request.body);
       const tokenHash = hashSessionToken(body.token);
-      const consumed = tokens.consumeValid(tokenHash, "password_reset");
+      const consumed = await tokens.consumeValid(tokenHash, "password_reset");
       if (!consumed) {
         return reply.code(400).send({
           error: "INVALID_TOKEN",
@@ -185,11 +185,11 @@ export function registerAuthFlowRoutes(
       }
 
       const newHash = await hashPassword(body.newPassword);
-      users.updatePasswordHash(consumed.userId, newHash);
-      const revokedCount = sessions.revokeAllForUser(consumed.userId);
+      await users.updatePasswordHash(consumed.userId, newHash);
+      const revokedCount = await sessions.revokeAllForUser(consumed.userId);
       clearSessionCookie(reply);
 
-      audits.record({
+      await audits.record({
         actorUserId: consumed.userId,
         action: "auth.password_reset_completed",
         resourceType: "user",
@@ -209,14 +209,15 @@ export function registerAuthFlowRoutes(
   // Never exports password hashes, raw session tokens, or API key secrets.
   app.get("/api/v1/auth/export-data", { preHandler: requireAuth }, async (request) => {
     const userId = request.authSession!.userId;
-    const profile = users.findById(userId);
-    const wallet = billing.getWallet(userId);
-    const transactions = billing.listTransactions(userId, 500, 0).items;
-    const activeSessions = sessions.listActiveByUser(userId, request.authSession!.sessionId);
-    const threads = playground.listThreadsByUser(userId, 200).map((t) =>
-      playground.getThreadWithMessages(userId, t.id),
+    const profile = await users.findById(userId);
+    const wallet = await billing.getWallet(userId);
+    const transactions = (await billing.listTransactions(userId, 500, 0)).items;
+    const activeSessions = await sessions.listActiveByUser(userId, request.authSession!.sessionId);
+    const threadSummaries = await playground.listThreadsByUser(userId, 200);
+    const threads = await Promise.all(
+      threadSummaries.map((t) => playground.getThreadWithMessages(userId, t.id)),
     );
-    const ownedNetworks = networks.listByOwner(userId).map((n) => ({
+    const ownedNetworks = (await networks.listByOwner(userId)).map((n) => ({
       id: n.id,
       slug: n.slug,
       title: n.title,
@@ -229,7 +230,7 @@ export function registerAuthFlowRoutes(
       updatedAt: n.updatedAt,
     }));
 
-    audits.record({
+    await audits.record({
       actorUserId: userId,
       action: "auth.data_exported",
       resourceType: "user",
@@ -263,7 +264,7 @@ export function registerAuthFlowRoutes(
       const body = DevTestTopupSchema.parse(request.body);
       const userId = request.authSession!.userId;
       const amountMicrocredits = body.amountCredits * 1_000_000;
-      const result = billing.creditTopup({
+      const result = await billing.creditTopup({
         userId,
         amountMicrocredits,
         idempotencyKey: `dev_test:${userId}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
@@ -271,7 +272,7 @@ export function registerAuthFlowRoutes(
         referenceId: `dev-${Date.now()}`,
         metadata: { env: config.nodeEnv, amountCredits: body.amountCredits },
       });
-      audits.record({
+      await audits.record({
         actorUserId: userId,
         action: "billing.dev_test_topup",
         resourceType: "wallet",

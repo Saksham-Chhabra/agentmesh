@@ -91,8 +91,8 @@ test("Phase 9 Analytics: accurate aggregation, owner scoping, consumer RBAC bloc
     const netId: string = net.json().network.id;
 
     const billing = new BillingRepository(db);
-    billing.logExecution({
-      executionId: "exec-1",
+    await billing.logExecution({
+      executionId: "00000000-0000-4000-8000-000000000001",
       networkId: netId,
       networkVersion: "1.0.0",
       callerUserId: consId,
@@ -104,8 +104,8 @@ test("Phase 9 Analytics: accurate aggregation, owner scoping, consumer RBAC bloc
       status: "success",
       costMicrocredits: 5000,
     });
-    billing.logExecution({
-      executionId: "exec-2",
+    await billing.logExecution({
+      executionId: "00000000-0000-4000-8000-000000000002",
       networkId: netId,
       networkVersion: "1.0.0",
       callerUserId: devId,

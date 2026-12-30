@@ -300,12 +300,12 @@ test("Pricing plan edit/deactivate, live subscriptions with allowance, creator p
     });
     assert.equal(subRes.statusCode, 201);
     assert.equal(subRes.json().wallet.balanceMicrocredits, 6_000_000);
-    assert.equal(billing.getWallet(devId)!.balanceMicrocredits, 3_400_000);
+    assert.equal((await billing.getWallet(devId))!.balanceMicrocredits, 3_400_000);
 
     // Allowance decrements cleanly (2 -> 1 -> 0 -> not covered)
-    assert.equal(billing.consumeSubscriptionAllowance(conId, netId).covered, true);
-    assert.equal(billing.consumeSubscriptionAllowance(conId, netId).covered, true);
-    assert.equal(billing.consumeSubscriptionAllowance(conId, netId).covered, false);
+    assert.equal((await billing.consumeSubscriptionAllowance(conId, netId)).covered, true);
+    assert.equal((await billing.consumeSubscriptionAllowance(conId, netId)).covered, true);
+    assert.equal((await billing.consumeSubscriptionAllowance(conId, netId)).covered, false);
 
     // Creator requests payout of 3 MESH (leaves 0.4 MESH)
     const poReq = await app.inject({
@@ -344,7 +344,7 @@ test("Pricing plan edit/deactivate, live subscriptions with allowance, creator p
     });
     assert.equal(poRej.statusCode, 200);
     assert.equal(poRej.json().payout.status, "rejected");
-    assert.equal(billing.getWallet(devId)!.balanceMicrocredits, 3_400_000);
+    assert.equal((await billing.getWallet(devId))!.balanceMicrocredits, 3_400_000);
 
     // MCP registration, discovery, allowlist update, and write-confirmation test call
     const mcpReg = await app.inject({

@@ -6,13 +6,12 @@ import path from "node:path";
 import { buildApp } from "./app.js";
 
 test("Phase 3 Publishing: immutable semver, public CORS manifest/artifacts, private isolation, ACLs & unpublish", async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agentmesh-pub-"));
-  const dbPath = path.join(tmpDir, "test.sqlite");
+  const artifactsDir = path.join(os.tmpdir(), "agentmesh-memory-artifacts");
 
   const { app } = await buildApp({
     config: {
       nodeEnv: "test",
-      databasePath: dbPath,
+      databasePath: ":memory:",
       publicSiteUrl: "https://mesh.example",
       env: {},
     },
@@ -160,9 +159,9 @@ test("Phase 3 Publishing: immutable semver, public CORS manifest/artifacts, priv
     assert.equal(privPub.json().publicUrls, null);
 
     // Confirm private network was NEVER written to public artifact directory on disk!
-    assert.equal(fs.existsSync(path.join(tmpDir, "artifacts", "secret-internal")), false);
-    assert.equal(fs.existsSync(path.join(tmpDir, "artifacts", "open-researcher", "1.0.0", "network.json")), true);
-    assert.equal(fs.existsSync(path.join(tmpDir, "artifacts", "open-researcher", "1.0.0", "links.json")), true);
+    assert.equal(fs.existsSync(path.join(artifactsDir, "secret-internal")), false);
+    assert.equal(fs.existsSync(path.join(artifactsDir, "open-researcher", "1.0.0", "network.json")), true);
+    assert.equal(fs.existsSync(path.join(artifactsDir, "open-researcher", "1.0.0", "links.json")), true);
 
     // 3. Global /.well-known/agent-manifest.json lists ONLY public network with CORS *
     const globalManifest = await app.inject({ method: "GET", url: "/.well-known/agent-manifest.json" });
@@ -224,9 +223,8 @@ test("Phase 3 Publishing: immutable semver, public CORS manifest/artifacts, priv
 
     const manifestAfter = await app.inject({ method: "GET", url: "/.well-known/agent-manifest.json" });
     assert.equal((manifestAfter.json().networks as unknown[]).length, 0);
-    assert.equal(fs.existsSync(path.join(tmpDir, "artifacts", "open-researcher")), false);
+    assert.equal(fs.existsSync(path.join(artifactsDir, "open-researcher")), false);
   } finally {
     await app.close();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

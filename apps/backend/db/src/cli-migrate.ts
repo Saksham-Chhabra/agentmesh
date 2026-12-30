@@ -1,17 +1,12 @@
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { AgentMeshDatabase } from "./database.js";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(__dirname, "../../../..");
-const dbPath = process.env.DATABASE_PATH
-  ? path.resolve(process.env.DATABASE_PATH)
-  : path.resolve(repoRoot, "data/agentmesh.sqlite");
-const db = new AgentMeshDatabase(dbPath);
-const applied = db.migrate();
-console.log(
-  applied.length > 0
-    ? `Applied migrations to ${dbPath}: ${applied.join(", ")}`
-    : `Database ${dbPath} is already up to date.`,
-);
-db.close();
+const uri =
+  process.env.MONGODB_URI?.trim() ||
+  process.env.DATABASE_URL?.trim() ||
+  "mongodb://127.0.0.1:27017/agentmesh?directConnection=true";
+
+const dbName = process.env.MONGODB_DB_NAME?.trim() || undefined;
+const db = new AgentMeshDatabase(uri, dbName);
+const indexes = await db.migrate();
+console.log(`MongoDB ready (${uri}) — ensured ${indexes.length} indexes and default seeds.`);
+await db.close();

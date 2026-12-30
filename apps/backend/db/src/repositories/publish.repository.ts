@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import type { ResolvedNetwork } from "@agentmesh/shared";
 import type { AgentMeshDatabase } from "../database.js";
+import type { MarketplaceListingDoc } from "./marketplace.repository.js";
+import type { NetworkDoc } from "./network.repository.js";
 
 export interface VersionMetadataSnapshot {
   pricingMode: "free_local" | "per_execution" | "subscription";
@@ -70,10 +72,53 @@ export interface NetworkPermissionRecord {
   createdAt: string;
 }
 
+interface NetworkVersionDoc {
+  _id: string;
+  network_id: string;
+  version: string;
+  hocon_source: string;
+  resolved_network: ResolvedNetwork;
+  manifest_entry: Record<string, unknown> | null;
+  links: Record<string, unknown> | null;
+  checksum_sha256: string;
+  is_published: boolean;
+  published_at: string | null;
+  created_at: string;
+}
+
+interface ArtifactDoc {
+  _id: string;
+  network_id: string;
+  version: string;
+  artifact_type: "network_json" | "agent_manifest" | "links_json" | "documentation";
+  storage_key: string;
+  public_url: string | null;
+  visibility: "public" | "discoverable" | "private";
+  content_type: string;
+  checksum_sha256: string;
+  size_bytes: number;
+  created_at: string;
+}
+
+interface PermissionDoc {
+  _id: string;
+  network_id: string;
+  grantee_user_id: string;
+  permission: "read" | "execute" | "manage";
+  granted_by_user_id: string | null;
+  expires_at: string | null;
+  created_at: string;
+}
+
+interface UserEmailDoc {
+  _id: string;
+  email: string;
+}
+
 export class PublishRepository {
   constructor(private readonly db: AgentMeshDatabase) {}
 
-  public findVersion(networkId: string, version: string): {
+  public async findVersion(networkId: string, version: string): Promise<{
     id: string;
     networkId: string;
     version: string;
@@ -84,42 +129,25 @@ export class PublishRepository {
     checksumSha256: string;
     isPublished: boolean;
     publishedAt: string | null;
-  } | null {
-    const row = this.db.raw
-      .prepare(
-        `SELECT id, network_id, version, hocon_source, resolved_network_json, manifest_entry_json, links_json,
-                checksum_sha256, is_published, published_at
-         FROM network_versions
-         WHERE network_id = ? AND version = ?`,
-      )
-      .get<{
-        id: string;
-        network_id: string;
-        version: string;
-        hocon_source: string;
-        resolved_network_json: string;
-        manifest_entry_json: string | null;
-        links_json: string | null;
-        checksum_sha256: string;
-        is_published: number;
-        published_at: string | null;
-      }>(networkId, version);
-    if (!row) return null;
+  } | null> {
+    const col = await this.db.col<NetworkVersionDoc>("network_versions");
+    const doc = await col.findOne({ network_id: networkId, version }, { session: this.db.session() });
+    if (!doc) return null;
     return {
-      id: row.id,
-      networkId: row.network_id,
-      version: row.version,
-      hoconSource: row.hocon_source,
-      resolvedNetworkJson: row.resolved_network_json,
-      manifestEntryJson: row.manifest_entry_json,
-      linksJson: row.links_json,
-      checksumSha256: row.checksum_sha256,
-      isPublished: row.is_published === 1,
-      publishedAt: row.published_at,
+      id: doc._id,
+      networkId: doc.network_id,
+      version: doc.version,
+      hoconSource: doc.hocon_source,
+      resolvedNetworkJson: JSON.stringify(doc.resolved_network, null, 2),
+      manifestEntryJson: doc.manifest_entry ? JSON.stringify(doc.manifest_entry) : null,
+      linksJson: doc.links ? JSON.stringify(doc.links, null, 2) : null,
+      checksumSha256: doc.checksum_sha256,
+      isPublished: Boolean(doc.is_published),
+      publishedAt: doc.published_at,
     };
   }
 
-  public publishVersion(input: {
+  public async publishVersion(input: {
     networkId: string;
     slug: string;
     version: string;
@@ -139,7 +167,7 @@ export class PublishRepository {
       sizeBytes: number;
     }>;
     checksumSha256: string;
-  }): PublishedVersionRecord {
+  }): Promise<PublishedVersionRecord> {
     const now = new Date().toISOString();
     const versionId = crypto.randomUUID();
     const hasExternalTools = input.resolvedNetwork.tools.some((a) =>
@@ -160,87 +188,84 @@ export class PublishRepository {
       ),
     );
 
-    return this.db.transaction(() => {
-      this.db.raw
-        .prepare(
-          `INSERT INTO network_versions (
-            id, network_id, version, hocon_source, resolved_network_json,
-            manifest_entry_json, links_json, checksum_sha256, is_published, published_at, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
-        )
-        .run(
-          versionId,
-          input.networkId,
-          input.version,
-          input.hoconSource,
-          JSON.stringify(input.resolvedNetwork, null, 2),
-          JSON.stringify(input.manifestEntry),
-          input.linksJson ? JSON.stringify(input.linksJson, null, 2) : null,
-          input.checksumSha256,
-          now,
-          now,
-        );
+    return this.db.transaction(async () => {
+      const [versCol, artsCol, netsCol, listingsCol] = await Promise.all([
+        this.db.col<NetworkVersionDoc>("network_versions"),
+        this.db.col<ArtifactDoc>("published_artifacts"),
+        this.db.col<NetworkDoc>("networks"),
+        this.db.col<MarketplaceListingDoc>("marketplace_listings"),
+      ]);
 
-      const insertArtifact = this.db.raw.prepare(
-        `INSERT INTO published_artifacts (
-          id, network_id, version, artifact_type, storage_key, public_url,
-          visibility, content_type, checksum_sha256, size_bytes, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      await versCol.insertOne(
+        {
+          _id: versionId,
+          network_id: input.networkId,
+          version: input.version,
+          hocon_source: input.hoconSource,
+          resolved_network: input.resolvedNetwork,
+          manifest_entry: input.manifestEntry,
+          links: input.linksJson,
+          checksum_sha256: input.checksumSha256,
+          is_published: true,
+          published_at: now,
+          created_at: now,
+        },
+        { session: this.db.session() },
       );
 
-      for (const art of input.artifacts) {
-        insertArtifact.run(
-          crypto.randomUUID(),
-          input.networkId,
-          input.version,
-          art.artifactType,
-          art.storageKey,
-          art.publicUrl,
-          input.visibility,
-          art.contentType,
-          art.checksumSha256,
-          art.sizeBytes,
-          now,
+      if (input.artifacts.length > 0) {
+        await artsCol.insertMany(
+          input.artifacts.map((art) => ({
+            _id: crypto.randomUUID(),
+            network_id: input.networkId,
+            version: input.version,
+            artifact_type: art.artifactType,
+            storage_key: art.storageKey,
+            public_url: art.publicUrl,
+            visibility: input.visibility,
+            content_type: art.contentType,
+            checksum_sha256: art.checksumSha256,
+            size_bytes: art.sizeBytes,
+            created_at: now,
+          })),
+          { session: this.db.session() },
         );
       }
 
-      this.db.raw
-        .prepare(
-          `UPDATE networks
-           SET latest_published_version = ?, status = 'published', updated_at = ?
-           WHERE id = ?`,
-        )
-        .run(input.version, now, input.networkId);
+      await netsCol.updateOne(
+        { _id: input.networkId },
+        {
+          $set: {
+            latest_published_version: input.version,
+            status: "published",
+            updated_at: now,
+          },
+        },
+        { session: this.db.session() },
+      );
 
-      // Update marketplace listing metadata for public & discoverable networks
       if (input.visibility !== "private") {
-        this.db.raw
-          .prepare(
-            `INSERT INTO marketplace_listings (
-              network_id, headline, documentation_md, examples_json, capabilities_json,
-              model_requirements_json, has_external_tools, execution_badge, featured, updated_at
-            ) VALUES (?, ?, ?, '[]', ?, ?, ?, ?, 0, ?)
-            ON CONFLICT(network_id) DO UPDATE SET
-              headline = excluded.headline,
-              documentation_md = excluded.documentation_md,
-              capabilities_json = excluded.capabilities_json,
-              model_requirements_json = excluded.model_requirements_json,
-              has_external_tools = excluded.has_external_tools,
-              execution_badge = excluded.execution_badge,
-              updated_at = excluded.updated_at`,
-          )
-          .run(
-            input.networkId,
-            input.resolvedNetwork.metadata?.description ?? "",
-            input.documentationMd ?? "",
-            JSON.stringify(capabilities),
-            JSON.stringify(modelReqs),
-            hasExternalTools ? 1 : 0,
-            executionBadge,
-            now,
-          );
+        await listingsCol.updateOne(
+          { _id: input.networkId },
+          {
+            $set: {
+              headline: input.resolvedNetwork.metadata?.description ?? "",
+              documentation_md: input.documentationMd ?? "",
+              capabilities,
+              model_requirements: modelReqs,
+              has_external_tools: hasExternalTools,
+              execution_badge: executionBadge,
+              updated_at: now,
+            },
+            $setOnInsert: {
+              examples: [],
+              featured: false,
+            },
+          },
+          { upsert: true, session: this.db.session() },
+        );
       } else {
-        this.db.raw.prepare("DELETE FROM marketplace_listings WHERE network_id = ?").run(input.networkId);
+        await listingsCol.deleteOne({ _id: input.networkId }, { session: this.db.session() });
       }
 
       return {
@@ -263,44 +288,22 @@ export class PublishRepository {
     });
   }
 
-  public listVersions(networkId: string): PublishedVersionRecord[] {
-    const versionRows = this.db.raw
-      .prepare(
-        `SELECT id, network_id, version, checksum_sha256, is_published, published_at, created_at,
-                manifest_entry_json, resolved_network_json
-         FROM network_versions
-         WHERE network_id = ?
-         ORDER BY created_at DESC`,
-      )
-      .all<{
-        id: string;
-        network_id: string;
-        version: string;
-        checksum_sha256: string;
-        is_published: number;
-        published_at: string | null;
-        created_at: string;
-        manifest_entry_json: string | null;
-        resolved_network_json: string | null;
-      }>(networkId);
+  public async listVersions(networkId: string): Promise<PublishedVersionRecord[]> {
+    const [versCol, artsCol] = await Promise.all([
+      this.db.col<NetworkVersionDoc>("network_versions"),
+      this.db.col<ArtifactDoc>("published_artifacts"),
+    ]);
 
-    const artifactRows = this.db.raw
-      .prepare(
-        `SELECT version, artifact_type, public_url, visibility, checksum_sha256, size_bytes
-         FROM published_artifacts
-         WHERE network_id = ?`,
-      )
-      .all<{
-        version: string;
-        artifact_type: PublishedVersionRecord["artifacts"][number]["artifactType"];
-        public_url: string | null;
-        visibility: "public" | "discoverable" | "private";
-        checksum_sha256: string;
-        size_bytes: number;
-      }>(networkId);
+    const [vers, arts] = await Promise.all([
+      versCol
+        .find({ network_id: networkId }, { session: this.db.session() })
+        .sort({ created_at: -1 })
+        .toArray(),
+      artsCol.find({ network_id: networkId }, { session: this.db.session() }).toArray(),
+    ]);
 
     const byVersion = new Map<string, PublishedVersionRecord["artifacts"]>();
-    for (const a of artifactRows) {
+    for (const a of arts) {
       const list = byVersion.get(a.version) ?? [];
       list.push({
         artifactType: a.artifact_type,
@@ -312,37 +315,31 @@ export class PublishRepository {
       byVersion.set(a.version, list);
     }
 
-    return versionRows.map((v) => {
+    return vers.map((v) => {
       let snapshot: VersionMetadataSnapshot | null = null;
-      try {
-        const entry = v.manifest_entry_json ? (JSON.parse(v.manifest_entry_json) as Record<string, unknown>) : null;
-        if (entry && entry._snapshot && typeof entry._snapshot === "object") {
-          snapshot = entry._snapshot as VersionMetadataSnapshot;
-        } else if (v.resolved_network_json) {
-          const resolved = JSON.parse(v.resolved_network_json) as ResolvedNetwork;
-          snapshot = {
-            pricingMode: "free_local",
-            priceMicrocredits: 0,
-            visibility: "public",
-            frontAgent: resolved.tools[0]?.name ?? "",
-            agentCount: resolved.tools.length,
-            modelTier: "caller_default",
-            maxSteps: resolved.max_steps ?? 0,
-            maxDelegationDepth: 0,
-            maxExecutionSeconds: resolved.max_execution_seconds ?? 0,
-            maxTokens: resolved.llm_config?.max_tokens ?? 0,
-            activePlans: [],
-          };
-        }
-      } catch {
-        snapshot = null;
+      if (v.manifest_entry && v.manifest_entry._snapshot && typeof v.manifest_entry._snapshot === "object") {
+        snapshot = v.manifest_entry._snapshot as VersionMetadataSnapshot;
+      } else if (v.resolved_network) {
+        snapshot = {
+          pricingMode: "free_local",
+          priceMicrocredits: 0,
+          visibility: "public",
+          frontAgent: v.resolved_network.tools[0]?.name ?? "",
+          agentCount: v.resolved_network.tools.length,
+          modelTier: "caller_default",
+          maxSteps: v.resolved_network.max_steps ?? 0,
+          maxDelegationDepth: 0,
+          maxExecutionSeconds: v.resolved_network.max_execution_seconds ?? 0,
+          maxTokens: v.resolved_network.llm_config?.max_tokens ?? 0,
+          activePlans: [],
+        };
       }
       return {
-        id: v.id,
+        id: v._id,
         networkId: v.network_id,
         version: v.version,
         checksumSha256: v.checksum_sha256,
-        isPublished: v.is_published === 1,
+        isPublished: Boolean(v.is_published),
         publishedAt: v.published_at,
         createdAt: v.created_at,
         snapshot,
@@ -351,129 +348,123 @@ export class PublishRepository {
     });
   }
 
-  public listPublicManifestNetworks(): PublicNetworkCatalogRow[] {
-    const rows = this.db.raw
-      .prepare(
-        `SELECT n.id AS network_id, n.slug, n.title, n.description, n.category, n.visibility,
-                n.front_agent, n.pricing_mode, n.price_microcredits, n.latest_published_version,
-                nv.checksum_sha256, nv.links_json, nv.resolved_network_json
-         FROM networks n
-         INNER JOIN network_versions nv
-           ON nv.network_id = n.id AND nv.version = n.latest_published_version
-         WHERE n.status = 'published'
-           AND n.visibility IN ('public', 'discoverable')
-           AND n.latest_published_version IS NOT NULL
-         ORDER BY n.updated_at DESC`,
-      )
-      .all<{
-        network_id: string;
-        slug: string;
-        title: string;
-        description: string;
-        category: string;
-        visibility: "public" | "discoverable";
-        front_agent: string;
-        pricing_mode: "free_local" | "per_execution" | "subscription";
-        price_microcredits: number;
-        latest_published_version: string;
-        checksum_sha256: string;
-        links_json: string | null;
-        resolved_network_json: string;
-      }>();
+  public async listPublicManifestNetworks(): Promise<PublicNetworkCatalogRow[]> {
+    const [netsCol, versCol] = await Promise.all([
+      this.db.col<NetworkDoc>("networks"),
+      this.db.col<NetworkVersionDoc>("network_versions"),
+    ]);
 
-    return rows.map((r) => {
-      const resolved = JSON.parse(r.resolved_network_json) as ResolvedNetwork;
-      return {
-        networkId: r.network_id,
-        slug: r.slug,
-        title: r.title,
-        description: r.description,
-        category: r.category,
-        visibility: r.visibility,
-        frontAgent: r.front_agent,
-        pricingMode: r.pricing_mode,
-        priceMicrocredits: Number(r.price_microcredits),
-        latestPublishedVersion: r.latest_published_version,
-        tags: resolved.metadata?.tags ?? [],
-        capabilities: resolved.tools.map((a) => a.name),
-        checksumSha256: r.checksum_sha256,
-        hasLinks: Boolean(r.links_json),
-      };
-    });
+    const nets = await netsCol
+      .find(
+        {
+          status: "published",
+          visibility: { $in: ["public", "discoverable"] },
+          latest_published_version: { $ne: null },
+        },
+        { session: this.db.session() },
+      )
+      .sort({ updated_at: -1 })
+      .toArray();
+
+    const rows: PublicNetworkCatalogRow[] = [];
+    for (const n of nets) {
+      const ver = await versCol.findOne(
+        { network_id: n._id, version: n.latest_published_version! },
+        { session: this.db.session() },
+      );
+      if (!ver) continue;
+      rows.push({
+        networkId: n._id,
+        slug: n.slug,
+        title: n.title,
+        description: n.description,
+        category: n.category,
+        visibility: n.visibility as "public" | "discoverable",
+        frontAgent: n.front_agent ?? ver.resolved_network.tools[0]?.name ?? "",
+        pricingMode: n.pricing_mode,
+        priceMicrocredits: Number(n.price_microcredits),
+        latestPublishedVersion: n.latest_published_version!,
+        tags: ver.resolved_network.metadata?.tags ?? [],
+        capabilities: ver.resolved_network.tools.map((a) => a.name),
+        checksumSha256: ver.checksum_sha256,
+        hasLinks: Boolean(ver.links),
+      });
+    }
+    return rows;
   }
 
-  public unpublish(networkId: string, ownerUserId: string): boolean {
-    const now = new Date().toISOString();
-    return this.db.transaction(() => {
-      const res = this.db.raw
-        .prepare("UPDATE networks SET status = 'archived', updated_at = ? WHERE id = ? AND owner_user_id = ?")
-        .run(now, networkId, ownerUserId);
-      if (Number(res.changes) === 0) return false;
-      this.db.raw.prepare("DELETE FROM marketplace_listings WHERE network_id = ?").run(networkId);
+  public async unpublish(networkId: string, ownerUserId: string): Promise<boolean> {
+    return this.db.transaction(async () => {
+      const [netsCol, listingsCol] = await Promise.all([
+        this.db.col<NetworkDoc>("networks"),
+        this.db.col<MarketplaceListingDoc>("marketplace_listings"),
+      ]);
+      const res = await netsCol.updateOne(
+        { _id: networkId, owner_user_id: ownerUserId },
+        { $set: { status: "archived", updated_at: new Date().toISOString() } },
+        { session: this.db.session() },
+      );
+      if (res.matchedCount === 0) return false;
+      await listingsCol.deleteOne({ _id: networkId }, { session: this.db.session() });
       return true;
     });
   }
 
-  // ---------------------------------------------------------------------------
-  // Network ACL Permissions (for Private & Discoverable Access Control)
-  // ---------------------------------------------------------------------------
-  public grantPermission(input: {
+  public async grantPermission(input: {
     networkId: string;
     granteeUserId: string;
     permission: "read" | "execute" | "manage";
     grantedByUserId: string;
     expiresAt?: string | null;
-  }): void {
+  }): Promise<void> {
+    const col = await this.db.col<PermissionDoc>("network_permissions");
     const now = new Date().toISOString();
-    this.db.raw
-      .prepare(
-        `INSERT OR REPLACE INTO network_permissions
-         (id, network_id, grantee_user_id, permission, granted_by_user_id, expires_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        crypto.randomUUID(),
-        input.networkId,
-        input.granteeUserId,
-        input.permission,
-        input.grantedByUserId,
-        input.expiresAt ?? null,
-        now,
-      );
+    await col.updateOne(
+      {
+        network_id: input.networkId,
+        grantee_user_id: input.granteeUserId,
+        permission: input.permission,
+      },
+      {
+        $set: {
+          granted_by_user_id: input.grantedByUserId,
+          expires_at: input.expiresAt ?? null,
+          created_at: now,
+        },
+        $setOnInsert: { _id: crypto.randomUUID() },
+      },
+      { upsert: true, session: this.db.session() },
+    );
   }
 
-  public revokePermission(networkId: string, granteeUserId: string, permission: string): boolean {
-    const res = this.db.raw
-      .prepare("DELETE FROM network_permissions WHERE network_id = ? AND grantee_user_id = ? AND permission = ?")
-      .run(networkId, granteeUserId, permission);
-    return Number(res.changes) > 0;
+  public async revokePermission(networkId: string, granteeUserId: string, permission: string): Promise<boolean> {
+    const col = await this.db.col<PermissionDoc>("network_permissions");
+    const res = await col.deleteOne(
+      { network_id: networkId, grantee_user_id: granteeUserId, permission: permission as PermissionDoc["permission"] },
+      { session: this.db.session() },
+    );
+    return res.deletedCount > 0;
   }
 
-  public listPermissions(networkId: string): NetworkPermissionRecord[] {
-    const rows = this.db.raw
-      .prepare(
-        `SELECT p.id, p.network_id, p.grantee_user_id, u.email AS grantee_email,
-                p.permission, p.granted_by_user_id, p.expires_at, p.created_at
-         FROM network_permissions p
-         INNER JOIN users u ON u.id = p.grantee_user_id
-         WHERE p.network_id = ?
-         ORDER BY p.created_at DESC`,
-      )
-      .all<{
-        id: string;
-        network_id: string;
-        grantee_user_id: string;
-        grantee_email: string;
-        permission: "read" | "execute" | "manage";
-        granted_by_user_id: string | null;
-        expires_at: string | null;
-        created_at: string;
-      }>(networkId);
-    return rows.map((r) => ({
-      id: r.id,
+  public async listPermissions(networkId: string): Promise<NetworkPermissionRecord[]> {
+    const [permsCol, usersCol] = await Promise.all([
+      this.db.col<PermissionDoc>("network_permissions"),
+      this.db.col<UserEmailDoc>("users"),
+    ]);
+    const docs = await permsCol
+      .find({ network_id: networkId }, { session: this.db.session() })
+      .sort({ created_at: -1 })
+      .toArray();
+    const users = await usersCol
+      .find({ _id: { $in: docs.map((d) => d.grantee_user_id) } }, { session: this.db.session() })
+      .toArray();
+    const emailById = new Map(users.map((u) => [u._id, u.email]));
+
+    return docs.map((r) => ({
+      id: r._id,
       networkId: r.network_id,
       granteeUserId: r.grantee_user_id,
-      granteeEmail: r.grantee_email,
+      granteeEmail: emailById.get(r.grantee_user_id) ?? "",
       permission: r.permission,
       grantedByUserId: r.granted_by_user_id,
       expiresAt: r.expires_at,
@@ -481,15 +472,18 @@ export class PublishRepository {
     }));
   }
 
-  public hasUserPermission(networkId: string, userId: string, permission: "read" | "execute" | "manage"): boolean {
-    const row = this.db.raw
-      .prepare(
-        `SELECT expires_at FROM network_permissions
-         WHERE network_id = ? AND grantee_user_id = ? AND permission = ?`,
-      )
-      .get<{ expires_at: string | null }>(networkId, userId, permission);
-    if (!row) return false;
-    if (row.expires_at && Date.parse(row.expires_at) <= Date.now()) return false;
+  public async hasUserPermission(
+    networkId: string,
+    userId: string,
+    permission: "read" | "execute" | "manage",
+  ): Promise<boolean> {
+    const col = await this.db.col<PermissionDoc>("network_permissions");
+    const doc = await col.findOne(
+      { network_id: networkId, grantee_user_id: userId, permission },
+      { session: this.db.session() },
+    );
+    if (!doc) return false;
+    if (doc.expires_at && Date.parse(doc.expires_at) <= Date.now()) return false;
     return true;
   }
 }

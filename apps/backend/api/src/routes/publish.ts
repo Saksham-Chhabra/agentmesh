@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
   AuditRepository,
@@ -76,7 +77,7 @@ export function registerPublishRoutes(
     artifactStore?: ArtifactStore;
     requireAuth: (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
     requireRole: (roles: readonly UserRole[]) => (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
-    extractOptionalSession: (req: FastifyRequest) => { userId: string; role: UserRole } | null;
+    extractOptionalSession: (req: FastifyRequest) => Promise<{ userId: string; role: UserRole } | null>;
   },
 ): void {
   const { db, config, requireAuth, requireRole, extractOptionalSession } = deps;
@@ -85,7 +86,10 @@ export function registerPublishRoutes(
     new LocalPublicArtifactStore(
       config.databasePath === ":memory:"
         ? path.join(os.tmpdir(), "agentmesh-memory-artifacts")
-        : path.resolve(path.dirname(config.databasePath), "artifacts"),
+        : config.databasePath.startsWith("mongodb://") ||
+            config.databasePath.startsWith("mongodb+srv://")
+          ? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../../data/artifacts")
+          : path.resolve(path.dirname(config.databasePath), "artifacts"),
     );
 
   const networks = new NetworkRepository(db);
@@ -133,10 +137,10 @@ export function registerPublishRoutes(
     };
   }
 
-  function authorizeArtifactRead(
-    network: NonNullable<ReturnType<NetworkRepository["findBySlug"]>>,
+  async function authorizeArtifactRead(
+    network: NonNullable<Awaited<ReturnType<NetworkRepository["findBySlug"]>>>,
     request: FastifyRequest,
-  ): { allowed: boolean; status: 200 | 403 | 404; reason?: string } {
+  ): Promise<{ allowed: boolean; status: 200 | 403 | 404; reason?: string }> {
     if (network.status !== "published") {
       return { allowed: false, status: 404, reason: "Network is not published." };
     }
@@ -145,8 +149,6 @@ export function registerPublishRoutes(
       if (network.pricingMode === "free_local") {
         return { allowed: true, status: 200 };
       }
-      // Paid networks keep manifest/listing public for discovery, but protect raw network.json
-      // so callers cannot bypass the creator fee by running it free in Browser Local.
       return {
         allowed: false,
         status: 403,
@@ -155,14 +157,14 @@ export function registerPublishRoutes(
       };
     }
 
-    const session = extractOptionalSession(request);
+    const session = await extractOptionalSession(request);
     if (session) {
       if (session.role === "admin" || session.userId === network.ownerUserId) {
         return { allowed: true, status: 200 };
       }
       if (
-        publishes.hasUserPermission(network.id, session.userId, "read") ||
-        publishes.hasUserPermission(network.id, session.userId, "execute")
+        (await publishes.hasUserPermission(network.id, session.userId, "read")) ||
+        (await publishes.hasUserPermission(network.id, session.userId, "execute"))
       ) {
         return { allowed: true, status: 200 };
       }
@@ -193,7 +195,7 @@ export function registerPublishRoutes(
     async (request, reply) => {
       const body = PublishRequestSchema.parse(request.body);
       const session = request.authSession!;
-      const network = networks.findById(request.params.id);
+      const network = await networks.findById(request.params.id);
 
       if (!network || (network.ownerUserId !== session.userId && session.role !== "admin")) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Network not found." });
@@ -211,7 +213,7 @@ export function registerPublishRoutes(
       if (!network.draftDefinition) {
         return reply.code(422).send({ error: "EMPTY_DRAFT", message: "Network has no draft definition." });
       }
-      if (publishes.findVersion(network.id, body.version)) {
+      if (await publishes.findVersion(network.id, body.version)) {
         return reply.code(409).send({
           error: "VERSION_EXISTS",
           message: `Version ${body.version} is already published and immutable. Bump the semver version.`,
@@ -222,7 +224,7 @@ export function registerPublishRoutes(
         targetPricingMode !== network.pricingMode ||
         targetPriceMicrocredits !== network.priceMicrocredits
       ) {
-        const updatedNet = networks.update(network.id, {
+        const updatedNet = await networks.update(network.id, {
           pricingMode: targetPricingMode,
           priceMicrocredits: targetPriceMicrocredits,
         });
@@ -351,7 +353,7 @@ export function registerPublishRoutes(
         });
       }
 
-      const activePlans = billing.listPricingPlans(network.id, false).map((p) => ({
+      const activePlans = (await billing.listPricingPlans(network.id, false)).map((p) => ({
         name: p.name,
         billingMode: p.billingMode,
         basePriceMicrocredits: p.basePriceMicrocredits,
@@ -374,7 +376,7 @@ export function registerPublishRoutes(
         activePlans,
       };
 
-      const published = publishes.publishVersion({
+      const published = await publishes.publishVersion({
         networkId: network.id,
         slug: network.slug,
         version: body.version,
@@ -389,7 +391,7 @@ export function registerPublishRoutes(
         checksumSha256: networkChecksum,
       });
 
-      audits.record({
+      await audits.record({
         actorUserId: session.userId,
         action: "network.published",
         resourceType: "network_version",
@@ -422,12 +424,12 @@ export function registerPublishRoutes(
     "/api/v1/networks/:id/versions",
     { preHandler: creatorGuard },
     async (request, reply) => {
-      const network = networks.findById(request.params.id);
+      const network = await networks.findById(request.params.id);
       const session = request.authSession!;
       if (!network || (network.ownerUserId !== session.userId && session.role !== "admin")) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Network not found." });
       }
-      return { versions: publishes.listVersions(network.id) };
+      return { versions: await publishes.listVersions(network.id) };
     },
   );
 
@@ -435,12 +437,12 @@ export function registerPublishRoutes(
     "/api/v1/networks/:id/versions/:version",
     { preHandler: creatorGuard },
     async (request, reply) => {
-      const network = networks.findById(request.params.id);
+      const network = await networks.findById(request.params.id);
       const session = request.authSession!;
       if (!network || (network.ownerUserId !== session.userId && session.role !== "admin")) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Network not found." });
       }
-      const ver = publishes.findVersion(network.id, request.params.version);
+      const ver = await publishes.findVersion(network.id, request.params.version);
       if (!ver) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Version not found." });
       }
@@ -463,17 +465,17 @@ export function registerPublishRoutes(
     "/api/v1/networks/:id/unpublish",
     { preHandler: creatorGuard },
     async (request, reply) => {
-      const network = networks.findById(request.params.id);
+      const network = await networks.findById(request.params.id);
       const session = request.authSession!;
       if (!network || network.ownerUserId !== session.userId) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Network not found." });
       }
-      const ok = publishes.unpublish(network.id, session.userId);
+      const ok = await publishes.unpublish(network.id, session.userId);
       if (!ok) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Network not found." });
       }
       await store.removePrefix(network.slug);
-      audits.record({
+      await audits.record({
         actorUserId: session.userId,
         action: "network.unpublished",
         resourceType: "network",
@@ -485,16 +487,15 @@ export function registerPublishRoutes(
     },
   );
 
-  // ACL management for private/discoverable networks
   app.get<{ Params: { id: string } }>(
     "/api/v1/networks/:id/permissions",
     { preHandler: creatorGuard },
     async (request, reply) => {
-      const network = networks.findById(request.params.id);
+      const network = await networks.findById(request.params.id);
       if (!network || network.ownerUserId !== request.authSession!.userId) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Network not found." });
       }
-      return { permissions: publishes.listPermissions(network.id) };
+      return { permissions: await publishes.listPermissions(network.id) };
     },
   );
 
@@ -502,23 +503,23 @@ export function registerPublishRoutes(
     "/api/v1/networks/:id/permissions",
     { preHandler: creatorGuard },
     async (request, reply) => {
-      const network = networks.findById(request.params.id);
+      const network = await networks.findById(request.params.id);
       if (!network || network.ownerUserId !== request.authSession!.userId) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Network not found." });
       }
       const body = GrantPermissionSchema.parse(request.body);
-      const grantee = users.findByEmailWithSecret(body.email);
+      const grantee = await users.findByEmailWithSecret(body.email);
       if (!grantee) {
         return reply.code(404).send({ error: "USER_NOT_FOUND", message: "Target user email not found." });
       }
-      publishes.grantPermission({
+      await publishes.grantPermission({
         networkId: network.id,
         granteeUserId: grantee.id,
         permission: body.permission,
         grantedByUserId: request.authSession!.userId,
         expiresAt: body.expiresAt ?? null,
       });
-      return reply.code(201).send({ permissions: publishes.listPermissions(network.id) });
+      return reply.code(201).send({ permissions: await publishes.listPermissions(network.id) });
     },
   );
 
@@ -526,25 +527,22 @@ export function registerPublishRoutes(
     "/api/v1/networks/:id/permissions/:userId",
     { preHandler: creatorGuard },
     async (request, reply) => {
-      const network = networks.findById(request.params.id);
+      const network = await networks.findById(request.params.id);
       if (!network || network.ownerUserId !== request.authSession!.userId) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Network not found." });
       }
       const q = request.query as { permission?: string };
       const perm = q.permission ?? "read";
-      publishes.revokePermission(network.id, request.params.userId, perm);
-      return { permissions: publishes.listPermissions(network.id) };
+      await publishes.revokePermission(network.id, request.params.userId, perm);
+      return { permissions: await publishes.listPermissions(network.id) };
     },
   );
 
-  // ---------------------------------------------------------------------------
-  // Public WWAW Discovery & HTTPS CORS Artifact Host
-  // ---------------------------------------------------------------------------
   app.get("/.well-known/agent-manifest.json", async (request, reply) => {
     setPublicCors(reply, request.headers.origin, config.corsAllowedOrigins);
     reply.header("Cache-Control", "public, max-age=30");
 
-    const entries = publishes.listPublicManifestNetworks().map(buildManifestEntry);
+    const entries = (await publishes.listPublicManifestNetworks()).map(buildManifestEntry);
     const manifest = AgentManifestSchema.parse({
       spec_profile: WWAW_SPEC_PROFILE,
       site: {
@@ -566,11 +564,11 @@ export function registerPublishRoutes(
 
   app.get<{ Params: { slug: string } }>("/networks/:slug/agent-manifest.json", async (request, reply) => {
     setPublicCors(reply, request.headers.origin, config.corsAllowedOrigins);
-    const network = networks.findBySlug(request.params.slug);
+    const network = await networks.findBySlug(request.params.slug);
     if (!network || network.status !== "published" || network.visibility === "private" || !network.latestPublishedVersion) {
       return reply.code(404).send({ error: "NOT_FOUND", message: "Public network manifest not found." });
     }
-    const ver = publishes.findVersion(network.id, network.latestPublishedVersion);
+    const ver = await publishes.findVersion(network.id, network.latestPublishedVersion);
     if (!ver || !ver.manifestEntryJson) {
       return reply.code(404).send({ error: "NOT_FOUND", message: "Published version not found." });
     }
@@ -600,11 +598,11 @@ export function registerPublishRoutes(
     "/networks/:slug/:version/network.json",
     async (request, reply) => {
       setPublicCors(reply, request.headers.origin, config.corsAllowedOrigins);
-      const network = networks.findBySlug(request.params.slug);
+      const network = await networks.findBySlug(request.params.slug);
       if (!network) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Network not found." });
       }
-      const gate = authorizeArtifactRead(network, request);
+      const gate = await authorizeArtifactRead(network, request);
       if (!gate.allowed) {
         return reply.code(gate.status).send({
           error: gate.status === 403 ? "FORBIDDEN" : "NOT_FOUND",
@@ -616,7 +614,7 @@ export function registerPublishRoutes(
       if (!targetVersion) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "No published version found." });
       }
-      const ver = publishes.findVersion(network.id, targetVersion);
+      const ver = await publishes.findVersion(network.id, targetVersion);
       if (!ver) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Version not found." });
       }
@@ -636,11 +634,11 @@ export function registerPublishRoutes(
     "/networks/:slug/:version/links.json",
     async (request, reply) => {
       setPublicCors(reply, request.headers.origin, config.corsAllowedOrigins);
-      const network = networks.findBySlug(request.params.slug);
+      const network = await networks.findBySlug(request.params.slug);
       if (!network) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Network not found." });
       }
-      const gate = authorizeArtifactRead(network, request);
+      const gate = await authorizeArtifactRead(network, request);
       if (!gate.allowed) {
         return reply.code(gate.status).send({
           error: gate.status === 403 ? "FORBIDDEN" : "NOT_FOUND",
@@ -652,7 +650,7 @@ export function registerPublishRoutes(
       if (!targetVersion) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "No published version found." });
       }
-      const ver = publishes.findVersion(network.id, targetVersion);
+      const ver = await publishes.findVersion(network.id, targetVersion);
       if (!ver || !ver.linksJson) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "No links.json published for this version." });
       }
@@ -665,11 +663,11 @@ export function registerPublishRoutes(
     "/networks/:slug/:version/bundle",
     async (request, reply) => {
       setPublicCors(reply, request.headers.origin, config.corsAllowedOrigins);
-      const network = networks.findBySlug(request.params.slug);
+      const network = await networks.findBySlug(request.params.slug);
       if (!network || network.visibility === "private" || network.status !== "published") {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Public bundle not found." });
       }
-      const ver = publishes.findVersion(network.id, request.params.version);
+      const ver = await publishes.findVersion(network.id, request.params.version);
       if (!ver || !ver.manifestEntryJson) {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Published version not found." });
       }

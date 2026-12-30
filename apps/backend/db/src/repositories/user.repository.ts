@@ -1,14 +1,16 @@
 import crypto from "node:crypto";
 import type { PublicUser, UserRole } from "@agentmesh/shared";
 import type { AgentMeshDatabase } from "../database.js";
+import type { WalletDoc } from "./wallet.repository.js";
 
-interface UserRow {
-  id: string;
+interface UserDoc {
+  _id: string;
   email: string;
+  email_lower: string;
   display_name: string;
   role: UserRole;
   password_hash: string;
-  is_active: number;
+  is_active: boolean;
   email_verified_at: string | null;
   created_at: string;
   updated_at: string;
@@ -18,49 +20,66 @@ export interface UserWithSecret extends PublicUser {
   passwordHash: string;
 }
 
-function mapPublicUser(row: UserRow): PublicUser {
+function mapPublicUser(doc: UserDoc): PublicUser {
   return {
-    id: row.id,
-    email: row.email,
-    displayName: row.display_name,
-    role: row.role,
-    isActive: row.is_active === 1,
-    emailVerifiedAt: row.email_verified_at ?? null,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    id: doc._id,
+    email: doc.email,
+    displayName: doc.display_name,
+    role: doc.role,
+    isActive: Boolean(doc.is_active),
+    emailVerifiedAt: doc.email_verified_at ?? null,
+    createdAt: doc.created_at,
+    updatedAt: doc.updated_at,
   };
 }
 
 export class UserRepository {
   constructor(private readonly db: AgentMeshDatabase) {}
 
-  public createWithWallet(input: {
+  public async createWithWallet(input: {
     email: string;
     displayName: string;
     role: UserRole;
     passwordHash: string;
-  }): PublicUser {
+  }): Promise<PublicUser> {
     const now = new Date().toISOString();
     const id = crypto.randomUUID();
+    const email = input.email.toLowerCase();
 
-    return this.db.transaction(() => {
-      this.db.raw
-        .prepare(
-          `INSERT INTO users (id, email, display_name, role, password_hash, is_active, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
-        )
-        .run(id, input.email.toLowerCase(), input.displayName, input.role, input.passwordHash, now, now);
+    return this.db.transaction(async () => {
+      const usersCol = await this.db.col<UserDoc>("users");
+      const walletsCol = await this.db.col<WalletDoc>("credit_wallets");
 
-      this.db.raw
-        .prepare(
-          `INSERT INTO credit_wallets (user_id, balance_microcredits, reserved_microcredits, currency, updated_at)
-           VALUES (?, 0, 0, 'MESH', ?)`,
-        )
-        .run(id, now);
+      await usersCol.insertOne(
+        {
+          _id: id,
+          email,
+          email_lower: email,
+          display_name: input.displayName,
+          role: input.role,
+          password_hash: input.passwordHash,
+          is_active: true,
+          email_verified_at: null,
+          created_at: now,
+          updated_at: now,
+        },
+        { session: this.db.session() },
+      );
+
+      await walletsCol.insertOne(
+        {
+          _id: id,
+          balance_microcredits: 0,
+          reserved_microcredits: 0,
+          currency: "MESH",
+          updated_at: now,
+        },
+        { session: this.db.session() },
+      );
 
       return {
         id,
-        email: input.email.toLowerCase(),
+        email,
         displayName: input.displayName,
         role: input.role,
         isActive: true,
@@ -71,56 +90,74 @@ export class UserRepository {
     });
   }
 
-  public findByEmailWithSecret(email: string): UserWithSecret | null {
-    const row = this.db.raw
-      .prepare("SELECT * FROM users WHERE email = ?")
-      .get<UserRow>(email.trim().toLowerCase());
-    if (!row) return null;
+  public async findByEmailWithSecret(email: string): Promise<UserWithSecret | null> {
+    const col = await this.db.col<UserDoc>("users");
+    const doc = await col.findOne(
+      { email_lower: email.trim().toLowerCase() },
+      { session: this.db.session() },
+    );
+    if (!doc) return null;
     return {
-      ...mapPublicUser(row),
-      passwordHash: row.password_hash,
+      ...mapPublicUser(doc),
+      passwordHash: doc.password_hash,
     };
   }
 
-  public findById(id: string): PublicUser | null {
-    const row = this.db.raw.prepare("SELECT * FROM users WHERE id = ?").get<UserRow>(id);
-    return row ? mapPublicUser(row) : null;
+  public async findById(id: string): Promise<PublicUser | null> {
+    const col = await this.db.col<UserDoc>("users");
+    const doc = await col.findOne({ _id: id }, { session: this.db.session() });
+    return doc ? mapPublicUser(doc) : null;
   }
 
-  public list(limit: number, offset: number): { items: PublicUser[]; total: number } {
-    const rows = this.db.raw
-      .prepare("SELECT * FROM users ORDER BY created_at DESC LIMIT ? OFFSET ?")
-      .all<UserRow>(limit, offset);
-    const totalRow = this.db.raw.prepare("SELECT COUNT(*) AS count FROM users").get<{ count: number }>();
+  public async list(limit: number, offset: number): Promise<{ items: PublicUser[]; total: number }> {
+    const col = await this.db.col<UserDoc>("users");
+    const [docs, total] = await Promise.all([
+      col
+        .find({}, { session: this.db.session() })
+        .sort({ created_at: -1 })
+        .skip(offset)
+        .limit(limit)
+        .toArray(),
+      col.countDocuments({}, { session: this.db.session() }),
+    ]);
     return {
-      items: rows.map(mapPublicUser),
-      total: Number(totalRow?.count ?? 0),
+      items: docs.map(mapPublicUser),
+      total,
     };
   }
 
-  public updateRole(userId: string, role: UserRole): PublicUser | null {
-    const now = new Date().toISOString();
-    const res = this.db.raw
-      .prepare("UPDATE users SET role = ?, updated_at = ? WHERE id = ?")
-      .run(role, now, userId);
-    if (Number(res.changes) === 0) return null;
-    return this.findById(userId);
+  public async updateRole(userId: string, role: UserRole): Promise<PublicUser | null> {
+    const col = await this.db.col<UserDoc>("users");
+    const doc = await col.findOneAndUpdate(
+      { _id: userId },
+      { $set: { role, updated_at: new Date().toISOString() } },
+      { returnDocument: "after", session: this.db.session() },
+    );
+    return doc ? mapPublicUser(doc) : null;
   }
 
-  public markEmailVerified(userId: string): PublicUser | null {
+  public async markEmailVerified(userId: string): Promise<PublicUser | null> {
+    const col = await this.db.col<UserDoc>("users");
     const now = new Date().toISOString();
-    const res = this.db.raw
-      .prepare("UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?), updated_at = ? WHERE id = ?")
-      .run(now, now, userId);
-    if (Number(res.changes) === 0) return null;
-    return this.findById(userId);
+    const existing = await col.findOne({ _id: userId }, { session: this.db.session() });
+    if (!existing) return null;
+    if (existing.email_verified_at) return mapPublicUser(existing);
+
+    const doc = await col.findOneAndUpdate(
+      { _id: userId },
+      { $set: { email_verified_at: now, updated_at: now } },
+      { returnDocument: "after", session: this.db.session() },
+    );
+    return doc ? mapPublicUser(doc) : null;
   }
 
-  public updatePasswordHash(userId: string, passwordHash: string): boolean {
-    const now = new Date().toISOString();
-    const res = this.db.raw
-      .prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?")
-      .run(passwordHash, now, userId);
-    return Number(res.changes) > 0;
+  public async updatePasswordHash(userId: string, passwordHash: string): Promise<boolean> {
+    const col = await this.db.col<UserDoc>("users");
+    const res = await col.updateOne(
+      { _id: userId },
+      { $set: { password_hash: passwordHash, updated_at: new Date().toISOString() } },
+      { session: this.db.session() },
+    );
+    return res.matchedCount > 0;
   }
 }
