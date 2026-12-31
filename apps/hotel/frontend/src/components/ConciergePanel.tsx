@@ -233,7 +233,7 @@ export function ConciergePanel({
               <code className="font-mono-tech text-[#d6b77f]">AGENTMESH_API_KEY</code> in <code className="font-mono-tech">apps/hotel/.env</code> or paste a temporary key here.
             </p>
             <div className="grid gap-2 sm:grid-cols-2">
-              <input className="vs-input py-1.5 text-xs" value={runtimeUrlOverride} onChange={(e) => setRuntimeUrlOverride(e.target.value)} placeholder="http://127.0.0.1:4100" />
+              <input className="vs-input py-1.5 text-xs" value={runtimeUrlOverride} onChange={(e) => setRuntimeUrlOverride(e.target.value)} placeholder={status?.runtimeUrl || "http://127.0.0.1:4100"} />
               <input className="vs-input py-1.5 text-xs" value={networkSlugOverride} onChange={(e) => setNetworkSlugOverride(e.target.value)} placeholder="veranda-stays-concierge" />
             </div>
             <input type="password" className="vs-input py-1.5 font-mono-tech text-xs" value={apiKeyOverride} onChange={(e) => setApiKeyOverride(e.target.value)} placeholder="am_live_..." />

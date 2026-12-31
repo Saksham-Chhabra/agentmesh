@@ -451,7 +451,7 @@ const bundle = await loadWwawNetwork({
 });
 
 // Hosted REST execution
-curl -X POST http://127.0.0.1:4100/v1/execute \\
+curl -X POST ${(import.meta.env.VITE_HOSTED_RUNTIME_URL || (import.meta.env.DEV ? "http://127.0.0.1:4100" : window.location.origin)).replace(/\/+$/, "")}/v1/execute \\
   -H "Authorization: Bearer $AGENTMESH_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"networkSlug":"${detail.listing.slug}","input":"Hello","modelTier":"primary"}'`}
