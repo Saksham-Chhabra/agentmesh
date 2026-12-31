@@ -103,11 +103,17 @@ export class AgentMeshApiContainer extends DurableObject<Env> {
 
   override async fetch(request: Request): Promise<Response> {
     if (!this.env.MONGODB_URI) {
+      console.error(
+        JSON.stringify({
+          service: "agentmesh-api",
+          event: "missing_secret",
+          secret: "MONGODB_URI",
+        }),
+      );
       return Response.json(
         {
-          error: "MONGODB_URI_MISSING",
-          message:
-            "Set the MONGODB_URI Worker secret (e.g. a MongoDB Atlas M0 connection string) on the agentmesh Worker before calling the API.",
+          error: "DATABASE_UNAVAILABLE",
+          message: "Service database is not configured yet. Please contact the platform administrator.",
         },
         { status: 503 },
       );

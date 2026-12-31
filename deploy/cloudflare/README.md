@@ -50,3 +50,10 @@ npx wrangler secret put AGENTMESH_API_KEY --name agentmesh-palm-courtyard
 ```
 
 > **Note:** On the `agentmesh` Worker, `NODE_ENV` defaults to `production` (`COOKIE_SECURE=true`, simulated payments & dev seed hard-disabled). Set `NODE_ENV=development` + `PAYMENT_MODE=simulated` + `ALLOW_DEV_SEED=true` only if you want hackathon demo mode on the public URL.
+
+## Branching & Deployment Workflow
+
+- **`dev`** — Default integration branch on GitHub (`Settings → General → Default branch → dev`).
+- **`main`** — Production branch used for Cloudflare deployments (`deploy-all.ps1` or Workers Builds connected to `main`).
+- **Personal / feature branches** (e.g. `feat/<name>`, `fix/<name>`) — Branch from `dev`, open PRs into `dev`, and merge `dev → main` when ready to release.
+- **Secrets & env vars** — Store directly in Cloudflare (`npx wrangler secret put ...` or Dashboard → Worker → Settings → Variables and Secrets); never commit `.env*` or `cloudflare_tokens_*`.

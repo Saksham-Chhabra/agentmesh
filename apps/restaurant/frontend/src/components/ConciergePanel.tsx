@@ -252,7 +252,7 @@ export function ConciergePanel({
                   className="tp-input py-1.5 text-xs"
                   value={runtimeUrlOverride}
                   onChange={(e) => setRuntimeUrlOverride(e.target.value)}
-                  placeholder="http://127.0.0.1:4100"
+                  placeholder={status?.runtimeUrl || "http://127.0.0.1:4100"}
                 />
               </label>
               <label className="space-y-1">

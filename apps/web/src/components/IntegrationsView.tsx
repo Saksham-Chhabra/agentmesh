@@ -539,7 +539,7 @@ export function IntegrationsView({
           <pre className="font-mono text-[12px] leading-relaxed text-[#b4bac4]">
             {manifest
               ? JSON.stringify(manifest, null, 2)
-              : "Manifest unavailable — ensure apps/backend/api is running on port 4000."}
+              : "Manifest unavailable — verify the Control Plane API and database connection."}
           </pre>
         </div>
       </section>
