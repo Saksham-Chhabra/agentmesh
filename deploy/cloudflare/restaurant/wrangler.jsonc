@@ -1,0 +1,56 @@
+{
+  "name": "agentmesh-dinebook",
+  "main": "./worker.ts",
+  "compatibility_date": "2026-12-31",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "assets": {
+    "directory": "../../../apps/restaurant/frontend/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/api/*",
+      "/.well-known/*",
+      "/networks/*",
+      "/mcp"
+    ]
+  },
+  "containers": [
+    {
+      "class_name": "DineBookContainer",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "base": {
+          "dockerfile": "./Dockerfile",
+          "build_context": "../../.."
+        }
+      },
+      "observability": {
+        "enabled": true
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "APP_CONTAINER",
+        "class_name": "DineBookContainer"
+      }
+    ]
+  },
+  "exports": {
+    "DineBookContainer": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
+  "vars": {
+    "RESTAURANT_PUBLIC_ORIGIN": "https://agentmesh-dinebook.arnavadvik2003.workers.dev",
+    "AGENTMESH_RUNTIME_URL": "https://agentmesh-runtime.arnavadvik2003.workers.dev",
+    "AGENTMESH_NETWORK_SLUG": "saffron-concierge"
+  }
+}

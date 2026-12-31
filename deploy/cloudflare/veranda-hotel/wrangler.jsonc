@@ -1,0 +1,57 @@
+{
+  "name": "agentmesh-palm-courtyard",
+  "main": "./worker.ts",
+  "compatibility_date": "2026-12-31",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "assets": {
+    "directory": "../../../apps/veranda-hotel/frontend/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/api/*",
+      "/.well-known/*",
+      "/networks/*",
+      "/mcp"
+    ]
+  },
+  "containers": [
+    {
+      "class_name": "PalmCourtyardContainer",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "base": {
+          "dockerfile": "./Dockerfile",
+          "build_context": "../../.."
+        }
+      },
+      "observability": {
+        "enabled": true
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "APP_CONTAINER",
+        "class_name": "PalmCourtyardContainer"
+      }
+    ]
+  },
+  "exports": {
+    "PalmCourtyardContainer": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
+  "vars": {
+    "VERANDA_PUBLIC_ORIGIN": "https://agentmesh-palm-courtyard.arnavadvik2003.workers.dev",
+    "RESTAURANT_ORIGIN": "https://agentmesh-dinebook.arnavadvik2003.workers.dev",
+    "AGENTMESH_RUNTIME_URL": "https://agentmesh-runtime.arnavadvik2003.workers.dev",
+    "AGENTMESH_NETWORK_SLUG": "veranda-concierge"
+  }
+}

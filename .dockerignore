@@ -1,0 +1,32 @@
+# Dependencies & build artifacts (rebuilt cleanly inside Docker)
+node_modules
+**/node_modules
+dist
+**/dist
+build
+**/build
+*.tsbuildinfo
+
+# Secrets & local env files (NEVER bake into container images)
+.env
+.env.*
+!.env.example
+cloudflare_tokens_*
+stripe_*
+*.pem
+*.key
+
+# Local data, git, docs, media, tooling
+.git
+.agents
+data
+artifacts
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+video
+docs
+coverage
+*.log
+.DS_Store
+Thumbs.db
