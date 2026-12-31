@@ -92,7 +92,13 @@ export function OverviewView({
           }}
         >
           <strong className="font-medium text-[#f1f3f5]">Control Plane API unreachable.</strong>{" "}
-          {apiError} — run <code className="font-mono text-[12px]">npm run dev:api</code> to start the backend.
+          {apiError}
+          {import.meta.env.DEV && (
+            <>
+              {" "}
+              — run <code className="font-mono text-[12px]">npm start</code> to start local services.
+            </>
+          )}
         </div>
       )}
 
@@ -111,7 +117,7 @@ export function OverviewView({
           <MetricCell
             label="Ledger DB"
             value={health?.database === "connected" ? "Connected" : "Unavailable"}
-            sub="SQLite WAL · FK on"
+            sub="MongoDB · Replica Set"
             tone={health?.database === "connected" ? "ok" : "bad"}
           />
           <MetricCell
