@@ -37,7 +37,8 @@ stripe_*
 # Generated video media & bundles (keep video source scripts & docs tracked)
 video/out/
 video/public/
-video-saas/out/
+video-saas/out/*
+!video-saas/out/*.mp4
 video-saas/public/
 
 cloudflare_tokens_*
