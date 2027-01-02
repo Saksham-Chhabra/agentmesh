@@ -1,4 +1,5 @@
 {
+  "version": 2,
   "skills": {
     "60fps-animation": {
       "computedHash": "b2c748bea2da263df64257cab6a5cb9104cc29fb54417f8f9b359f7d1c4024cc",
@@ -83,6 +84,12 @@
       "source": "batuhankarasakal/Skills",
       "sourceType": "github"
     },
+    "humanizer": {
+      "source": "blader/humanizer",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "5643e6bce9ab33ac65554ad0e53917882064b3fa91ccda0d04f64e89b9ab21d2"
+    },
     "javascript-animation": {
       "computedHash": "c1fa5b33e26da174db6ab10b7a831fa13b96e5fd2aa8469bc72211633bef6b11",
       "skillPath": "skills/javascript-animation/SKILL.md",
@@ -119,6 +126,5 @@
       "source": "iart-ai/web-animation-skills",
       "sourceType": "github"
     }
-  },
-  "version": 2
+  }
 }

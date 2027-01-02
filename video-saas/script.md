@@ -30,8 +30,8 @@
 **Timecode:** `00:00.0 – 00:10.0` (10s slot · ~9s total)  
 **Visual cue:** Three isolated site windows separated by dashed red barriers collapse into the AgentMesh logo at `00:07`.
 
-- **`V2`:** Today, every website builds its AI assistant inside a locked silo. Your hotel can't talk to the restaurant next door —
-- **`V1`:** — and creators can't monetize the agents they build.
+- **`V2` (`00:00.4 – 00:06.2`, `5.8s`):** Right now, every website keeps its AI stuck in its own box. A hotel can't even ask the restaurant next door for a table.
+- **`V1` (`00:06.5 – 00:09.7`, `3.2s`):** And builders have no simple way to charge for what they make.
 
 ---
 
@@ -39,7 +39,7 @@
 **Timecode:** `00:10.0 – 00:21.0` (11s slot · ~10s read)  
 **Visual cue:** 3D tilted AgentMesh landing page switching tabs (`Graph` → `Live Trace`) with `WWAW MVP 0.3`, `NEURO SAN`, and `MCP` pills.
 
-- **`V1`:** Meet AgentMesh. An open multi-agent marketplace and hosting infrastructure built on WWAW MVP zero-point-three, Neuro SAN, and MCP. Publish once — run anywhere.
+- **`V1` (`00:10.4 – 00:20.4`, `10.0s`):** That's what AgentMesh fixes. You can build, host, and share multi-agent networks using WWAW MVP zero-point-three, Neuro SAN, and MCP, and run them pretty much anywhere.
 
 ---
 
@@ -47,8 +47,8 @@
 **Timecode:** `00:21.0 – 00:33.0` (12s slot · ~9s total)  
 **Visual cue:** AgentMesh (`:5173`) center-back, Palm Courtyard Hotel (`:5183`) sliding in left, DineBook (`:5181`) sliding in right, arcs connecting all three.
 
-- **`V1`:** To see it live, meet three real apps: AgentMesh Control Plane —
-- **`V2`:** — Palm Courtyard Hotel, and DineBook, home to Bengaluru's Saffron and Ember.
+- **`V1` (`00:21.4 – 00:26.8`, `5.4s`):** We hooked up three real apps to show how it works. There's the AgentMesh Control Plane,
+- **`V2` (`00:27.1 – 00:32.3`, `5.2s`):** Palm Courtyard Hotel, and DineBook, home to Bengaluru's Saffron and Ember.
 
 ---
 
@@ -56,7 +56,7 @@
 **Timecode:** `00:33.0 – 00:47.0` (14s slot · ~13s read)  
 **Visual cue:** Studio visual node graph (`front_man` → specialists → `peer:saffron_ember`), cursor dragging wire, right pane flipping from `network.hocon` to `/.well-known/agent-manifest.json` at `00:41`.
 
-- **`V1`:** Inside Studio, developers wire specialist sub-agents on a visual canvas, attach external peers, and define strict input and output schemas. Publish once, and AgentMesh serves a portable manifest with CORS headers — ready for any site.
+- **`V1` (`00:33.4 – 00:46.2`, `12.8s`):** In Studio, you wire sub-agents on a visual canvas, connect outside peers, and set your input and output schemas. Hit publish, and AgentMesh serves a CORS-ready manifest any website can call.
 
 ---
 
@@ -64,7 +64,7 @@
 **Timecode:** `00:47.0 – 01:00.0` (13s slot · ~12s read)  
 **Visual cue:** Three semantic cards cascade in (`public · 0 MESH`, `private · ACL`, `discoverable · 85% Creator`), followed by `v1.0.0 → v1.0.1` badge at `00:54`.
 
-- **`V1`:** Visibility rules stay crystal clear. Public agents run free in the visitor's browser with their own key. Private teams use email ACL invites. Discoverable agents monetize on the hosted runtime — with immutable versions every time pricing changes.
+- **`V1` (`00:47.4 – 00:59.4`, `12.0s`):** You get three choices for access. Public runs free in the visitor's browser with their own key. Private is invite-only by email ACL. Discoverable is paid and hosted, and changing the price always creates a new version.
 
 ---
 
@@ -72,8 +72,8 @@
 **Timecode:** `01:00.0 – 01:16.0` (16s slot · ~15s total)  
 **Visual cue:** Palm Courtyard Hotel left → crimson `BLOCKED` private fields + sage `OK` preferences in center → DineBook right → green `scrubbed payload` packet rides across at `01:09`.
 
-- **`V2`:** Now watch it happen. A guest at Palm Courtyard Hotel asks for a quiet, gluten-free dinner nearby. The hotel delegates across origins to DineBook —
-- **`V1`:** — while AgentMesh strips every private field inside sly data. Room number, email, and folio never leave the hotel.
+- **`V2` (`01:00.4 – 01:07.8`, `7.4s`):** So a guest at Palm Courtyard Hotel asks for a quiet, gluten-free dinner nearby. The hotel passes that question over to DineBook,
+- **`V1` (`01:08.1 – 01:15.4`, `7.3s`):** and before anything leaves, AgentMesh strips private fields from sly data. Room number, email, and folio stay at the hotel.
 
 ---
 
@@ -81,7 +81,7 @@
 **Timecode:** `01:16.0 – 01:30.0` (14s slot · ~13s read)  
 **Visual cue:** DineBook tour video playing left, restaurant photos grid right, Origin Consent modal clicked at `01:22`, flips to green `Reservation Confirmed TP-4821`.
 
-- **`V2`:** DineBook's Saffron and Ember agent responds with live seating and menu options. After explicit user consent, an MCP write tool executes create reservation with an idempotency key — syncing the confirmed table straight back to both websites.
+- **`V2` (`01:16.4 – 01:29.2`, `12.8s`):** Saffron and Ember sends back live tables and menu picks. Once the guest agrees, create reservation runs over MCP with an idempotency key, so the confirmed booking shows up on both sites.
 
 ---
 
@@ -89,7 +89,7 @@
 **Timecode:** `01:30.0 – 01:42.0` (12s slot · ~11s read)  
 **Visual cue:** Real `/playground` UI left, `Browser ↔ Hosted` switch toggles at `01:34.5`, 4-step Execution Trace cards cascade right.
 
-- **`V1`:** In the Playground, toggle seamlessly between Browser Local and Hosted execution. Open the execution trace to inspect every internal sub-agent call, peer hop, cycle guard, and exact credit cost — synced to your account URL.
+- **`V1` (`01:30.4 – 01:41.4`, `11.0s`):** In the Playground, you can switch between Browser Local and Hosted mode. Open the execution trace to see every sub-agent call, peer hop, cycle guard, and exact credit cost, saved right to your account URL.
 
 ---
 
@@ -97,7 +97,7 @@
 **Timecode:** `01:42.0 – 01:53.0` (11s slot · ~10s read)  
 **Visual cue:** `1.45×`, `85%`, `$0.10/MESH` counters count up; `CAPTURE ACTUAL COST` + `REFUNDED INSTANTLY` bar fills; `85% Creator Net | 15%` split bar settles at `01:48.5`.
 
-- **`V1`:** Every hosted run uses reserve-max, capture-actual, refund-unused microcredits, backed by a one-point-four-five-x margin floor. When Agent A calls Paid Agent B, both creators automatically earn eighty-five percent net.
+- **`V1` (`01:42.4 – 01:52.4`, `10.0s`):** Hosted runs hold the max cost up front, charge actual use, and refund the rest, with a one-point-four-five-x floor. When one paid agent calls another, both creators keep eighty-five percent net.
 
 ---
 
@@ -105,9 +105,34 @@
 **Timecode:** `01:53.0 – 02:00.0` (7s slot · ~6s read)  
 **Visual cue:** AgentMesh logo + `Publish once. Run anywhere.` + `$ npm start` terminal pill hold cleanly to fade out.
 
-- **`V1`:** Open agent networks. Real monetization. Built for the web. Start locally with one command: npm start.
+- **`V1` (`01:53.4 – 01:58.6`, `5.2s`):** If you want to try AgentMesh on your own machine, just run npm start.
 
 ---
+
+## Separate Recording Sheets (Record One Clip Per Row)
+
+### `V1` — AgentMesh (9 clips)
+| Clip File | Start → End | Slot | Line to Record |
+| --- | --- | --- | --- |
+| `S01_V1.mp4` | `00:06.5 → 00:09.7` | `3.2s` | And builders have no simple way to charge for what they make. |
+| `S02_V1.mp4` | `00:10.4 → 00:20.4` | `10.0s` | That's what AgentMesh fixes. You can build, host, and share multi-agent networks using WWAW MVP zero-point-three, Neuro SAN, and MCP, and run them pretty much anywhere. |
+| `S03_V1.mp4` | `00:21.4 → 00:26.8` | `5.4s` | We hooked up three real apps to show how it works. There's the AgentMesh Control Plane, |
+| `S04_V1.mp4` | `00:33.4 → 00:46.2` | `12.8s` | In Studio, you wire sub-agents on a visual canvas, connect outside peers, and set your input and output schemas. Hit publish, and AgentMesh serves a CORS-ready manifest any website can call. |
+| `S05_V1.mp4` | `00:47.4 → 00:59.4` | `12.0s` | You get three choices for access. Public runs free in the visitor's browser with their own key. Private is invite-only by email ACL. Discoverable is paid and hosted, and changing the price always creates a new version. |
+| `S06_V1.mp4` | `01:08.1 → 01:15.4` | `7.3s` | and before anything leaves, AgentMesh strips private fields from sly data. Room number, email, and folio stay at the hotel. |
+| `S08_V1.mp4` | `01:30.4 → 01:41.4` | `11.0s` | In the Playground, you can switch between Browser Local and Hosted mode. Open the execution trace to see every sub-agent call, peer hop, cycle guard, and exact credit cost, saved right to your account URL. |
+| `S09_V1.mp4` | `01:42.4 → 01:52.4` | `10.0s` | Hosted runs hold the max cost up front, charge actual use, and refund the rest, with a one-point-four-five-x floor. When one paid agent calls another, both creators keep eighty-five percent net. |
+| `S10_V1.mp4` | `01:53.4 → 01:58.6` | `5.2s` | If you want to try AgentMesh on your own machine, just run npm start. |
+
+### `V2` — Websites (4 clips)
+| Clip File | Start → End | Slot | Line to Record |
+| --- | --- | --- | --- |
+| `S01_V2.mp4` | `00:00.4 → 00:06.2` | `5.8s` | Right now, every website keeps its AI stuck in its own box. A hotel can't even ask the restaurant next door for a table. |
+| `S03_V2.mp4` | `00:27.1 → 00:32.3` | `5.2s` | Palm Courtyard Hotel, and DineBook, home to Bengaluru's Saffron and Ember. |
+| `S06_V2.mp4` | `01:00.4 → 01:07.8` | `7.4s` | So a guest at Palm Courtyard Hotel asks for a quiet, gluten-free dinner nearby. The hotel passes that question over to DineBook, |
+| `S07_V2.mp4` | `01:16.4 → 01:29.2` | `12.8s` | Saffron and Ember sends back live tables and menu picks. Once the guest agrees, create reservation runs over MCP with an idempotency key, so the confirmed booking shows up on both sites. |
+
+> **Tip:** Leave **0.5s of quiet** before and after each clip. Send the `.mp4` or `.wav` files with these exact names (or put them in `video-saas/clips/`) and they'll slot straight into the `02:00` timeline.
 
 ## Speaker Line Summary
 | Speaker | Scenes with lines |
