@@ -7,8 +7,8 @@
 ### Speaker Roles
 | Tag | Role | Tone | Covers |
 | --- | --- | --- | --- |
-| **`V1`** | **AgentMesh** | Crisp, confident, technical founder | Platform, Studio, visibility/pricing rules, `sly_data` firewall, Playground, Mesh Credits, end card |
-| **`V2`** | **Websites** *(Palm Courtyard Hotel & DineBook)* | Warm, approachable, hospitality/product | The silo problem, introducing the live websites, guest request, cross-origin dining & MCP booking |
+| **`V1`** | **AgentMesh** | Crisp, confident, technical founder | Platform intro, publishing manifest, visibility/pricing rules, `sly_data` firewall, pricing floor, end card |
+| **`V2`** | **Websites** *(Palm Courtyard Hotel & DineBook)* | Warm, approachable, hospitality/product | Silo problem, live apps, Studio wiring, guest request, MCP booking, Playground trace, creator payout reaction |
 
 ### Quick Pronunciation Guide
 | Written | Say aloud |
@@ -44,19 +44,20 @@
 ---
 
 ## Scene 03 — Three Live Websites
-**Timecode:** `00:21.0 – 00:33.0` (12s slot · ~9s total)  
+**Timecode:** `00:21.0 – 00:33.0` (12s slot · ~10.6s total)  
 **Visual cue:** AgentMesh (`:5173`) center-back, Palm Courtyard Hotel (`:5183`) sliding in left, DineBook (`:5181`) sliding in right, arcs connecting all three.
 
-- **`V1` (`00:21.4 – 00:26.8`, `5.4s`):** We hooked up three real apps to show how it works. There's the AgentMesh Control Plane,
-- **`V2` (`00:27.1 – 00:32.3`, `5.2s`):** Palm Courtyard Hotel, and DineBook, home to Bengaluru's Saffron and Ember.
+- **`V1` (`00:21.4 – 00:25.2`, `3.8s`):** We connected three real apps. Here's the AgentMesh Control Plane,
+- **`V2` (`00:25.5 – 00:32.3`, `6.8s`):** alongside Palm Courtyard Hotel on the left, and DineBook on the right, home to Bengaluru's Saffron and Ember.
 
 ---
 
 ## Scene 04 — Build in Studio
-**Timecode:** `00:33.0 – 00:47.0` (14s slot · ~13s read)  
+**Timecode:** `00:33.0 – 00:47.0` (14s slot · ~12.5s total)  
 **Visual cue:** Studio visual node graph (`front_man` → specialists → `peer:saffron_ember`), cursor dragging wire, right pane flipping from `network.hocon` to `/.well-known/agent-manifest.json` at `00:41`.
 
-- **`V1` (`00:33.4 – 00:46.2`, `12.8s`):** In Studio, you wire sub-agents on a visual canvas, connect outside peers, and set your input and output schemas. Hit publish, and AgentMesh serves a CORS-ready manifest any website can call.
+- **`V2` (`00:33.4 – 00:40.4`, `7.0s`):** In Studio, we wired sub-agents on a canvas, linked outside peers, and set our input and output schemas.
+- **`V1` (`00:40.7 – 00:46.2`, `5.5s`):** Hit publish, and AgentMesh serves a CORS-ready manifest any website can call.
 
 ---
 
@@ -69,11 +70,11 @@
 ---
 
 ## Scene 06 — Cross-Origin Privacy (`sly_data` Firewall)
-**Timecode:** `01:00.0 – 01:16.0` (16s slot · ~15s total)  
+**Timecode:** `01:00.0 – 01:16.0` (16s slot · ~14.7s total)  
 **Visual cue:** Palm Courtyard Hotel left → crimson `BLOCKED` private fields + sage `OK` preferences in center → DineBook right → green `scrubbed payload` packet rides across at `01:09`.
 
-- **`V2` (`01:00.4 – 01:07.8`, `7.4s`):** So a guest at Palm Courtyard Hotel asks for a quiet, gluten-free dinner nearby. The hotel passes that question over to DineBook,
-- **`V1` (`01:08.1 – 01:15.4`, `7.3s`):** and before anything leaves, AgentMesh strips private fields from sly data. Room number, email, and folio stay at the hotel.
+- **`V2` (`01:00.4 – 01:08.4`, `8.0s`):** Now a guest at Palm Courtyard Hotel asks for a quiet, gluten-free dinner nearby. The hotel passes that question straight over to DineBook,
+- **`V1` (`01:08.7 – 01:15.4`, `6.7s`):** and before anything leaves, AgentMesh strips private fields from sly data. Room number, email, and folio stay put.
 
 ---
 
@@ -89,15 +90,16 @@
 **Timecode:** `01:30.0 – 01:42.0` (12s slot · ~11s read)  
 **Visual cue:** Real `/playground` UI left, `Browser ↔ Hosted` switch toggles at `01:34.5`, 4-step Execution Trace cards cascade right.
 
-- **`V1` (`01:30.4 – 01:41.4`, `11.0s`):** In the Playground, you can switch between Browser Local and Hosted mode. Open the execution trace to see every sub-agent call, peer hop, cycle guard, and exact credit cost, saved right to your account URL.
+- **`V2` (`01:30.4 – 01:41.4`, `11.0s`):** In the Playground, we flip between Browser Local and Hosted mode. Open the trace to check every sub-agent call, peer hop, cycle guard, and exact credit cost.
 
 ---
 
 ## Scene 09 — Dynamic Pricing & Multi-Creator Payouts
-**Timecode:** `01:42.0 – 01:53.0` (11s slot · ~10s read)  
+**Timecode:** `01:42.0 – 01:53.0` (11s slot · ~9.9s total)  
 **Visual cue:** `1.45×`, `85%`, `$0.10/MESH` counters count up; `CAPTURE ACTUAL COST` + `REFUNDED INSTANTLY` bar fills; `85% Creator Net | 15%` split bar settles at `01:48.5`.
 
-- **`V1` (`01:42.4 – 01:52.4`, `10.0s`):** Hosted runs hold the max cost up front, charge actual use, and refund the rest, with a one-point-four-five-x floor. When one paid agent calls another, both creators keep eighty-five percent net.
+- **`V1` (`01:42.4 – 01:48.4`, `6.0s`):** Hosted runs hold the max, charge actual use, and refund the rest at a one-point-four-five-x floor.
+- **`V2` (`01:48.7 – 01:52.6`, `3.9s`):** When paid agents chain together, both creators keep eighty-five percent.
 
 ---
 
@@ -111,34 +113,36 @@
 
 ## Separate Recording Sheets (Record One Clip Per Row)
 
-### `V1` — AgentMesh (9 clips)
+### `V1` — AgentMesh (8 clips · `52.4s` · 145 words)
 | Clip File | Start → End | Slot | Line to Record |
 | --- | --- | --- | --- |
 | `S01_V1.mp4` | `00:06.5 → 00:09.7` | `3.2s` | And builders have no simple way to charge for what they make. |
 | `S02_V1.mp4` | `00:10.4 → 00:20.4` | `10.0s` | That's what AgentMesh fixes. You can build, host, and share multi-agent networks using WWAW MVP zero-point-three, Neuro SAN, and MCP, and run them pretty much anywhere. |
-| `S03_V1.mp4` | `00:21.4 → 00:26.8` | `5.4s` | We hooked up three real apps to show how it works. There's the AgentMesh Control Plane, |
-| `S04_V1.mp4` | `00:33.4 → 00:46.2` | `12.8s` | In Studio, you wire sub-agents on a visual canvas, connect outside peers, and set your input and output schemas. Hit publish, and AgentMesh serves a CORS-ready manifest any website can call. |
+| `S03_V1.mp4` | `00:21.4 → 00:25.2` | `3.8s` | We connected three real apps. Here's the AgentMesh Control Plane, |
+| `S04_V1.mp4` | `00:40.7 → 00:46.2` | `5.5s` | Hit publish, and AgentMesh serves a CORS-ready manifest any website can call. |
 | `S05_V1.mp4` | `00:47.4 → 00:59.4` | `12.0s` | You get three choices for access. Public runs free in the visitor's browser with their own key. Private is invite-only by email ACL. Discoverable is paid and hosted, and changing the price always creates a new version. |
-| `S06_V1.mp4` | `01:08.1 → 01:15.4` | `7.3s` | and before anything leaves, AgentMesh strips private fields from sly data. Room number, email, and folio stay at the hotel. |
-| `S08_V1.mp4` | `01:30.4 → 01:41.4` | `11.0s` | In the Playground, you can switch between Browser Local and Hosted mode. Open the execution trace to see every sub-agent call, peer hop, cycle guard, and exact credit cost, saved right to your account URL. |
-| `S09_V1.mp4` | `01:42.4 → 01:52.4` | `10.0s` | Hosted runs hold the max cost up front, charge actual use, and refund the rest, with a one-point-four-five-x floor. When one paid agent calls another, both creators keep eighty-five percent net. |
+| `S06_V1.mp4` | `01:08.7 → 01:15.4` | `6.7s` | and before anything leaves, AgentMesh strips private fields from sly data. Room number, email, and folio stay put. |
+| `S09_V1.mp4` | `01:42.4 → 01:48.4` | `6.0s` | Hosted runs hold the max, charge actual use, and refund the rest at a one-point-four-five-x floor. |
 | `S10_V1.mp4` | `01:53.4 → 01:58.6` | `5.2s` | If you want to try AgentMesh on your own machine, just run npm start. |
 
-### `V2` — Websites (4 clips)
+### `V2` — Websites (7 clips · `55.3s` · 152 words)
 | Clip File | Start → End | Slot | Line to Record |
 | --- | --- | --- | --- |
 | `S01_V2.mp4` | `00:00.4 → 00:06.2` | `5.8s` | Right now, every website keeps its AI stuck in its own box. A hotel can't even ask the restaurant next door for a table. |
-| `S03_V2.mp4` | `00:27.1 → 00:32.3` | `5.2s` | Palm Courtyard Hotel, and DineBook, home to Bengaluru's Saffron and Ember. |
-| `S06_V2.mp4` | `01:00.4 → 01:07.8` | `7.4s` | So a guest at Palm Courtyard Hotel asks for a quiet, gluten-free dinner nearby. The hotel passes that question over to DineBook, |
+| `S03_V2.mp4` | `00:25.5 → 00:32.3` | `6.8s` | alongside Palm Courtyard Hotel on the left, and DineBook on the right, home to Bengaluru's Saffron and Ember. |
+| `S04_V2.mp4` | `00:33.4 → 00:40.4` | `7.0s` | In Studio, we wired sub-agents on a canvas, linked outside peers, and set our input and output schemas. |
+| `S06_V2.mp4` | `01:00.4 → 01:08.4` | `8.0s` | Now a guest at Palm Courtyard Hotel asks for a quiet, gluten-free dinner nearby. The hotel passes that question straight over to DineBook, |
 | `S07_V2.mp4` | `01:16.4 → 01:29.2` | `12.8s` | Saffron and Ember sends back live tables and menu picks. Once the guest agrees, create reservation runs over MCP with an idempotency key, so the confirmed booking shows up on both sites. |
+| `S08_V2.mp4` | `01:30.4 → 01:41.4` | `11.0s` | In the Playground, we flip between Browser Local and Hosted mode. Open the trace to check every sub-agent call, peer hop, cycle guard, and exact credit cost. |
+| `S09_V2.mp4` | `01:48.7 → 01:52.6` | `3.9s` | When paid agents chain together, both creators keep eighty-five percent. |
 
-> **Tip:** Leave **0.5s of quiet** before and after each clip. Send the `.mp4` or `.wav` files with these exact names (or put them in `video-saas/clips/`) and they'll slot straight into the `02:00` timeline.
+> **Tip:** Leave **0.5s of quiet** before and after each clip. Send the `.mp4` or `.wav` files with these exact names (or put them in `video-saas/vo/`) and they'll slot straight into the `02:00` timeline.
 
 ## Speaker Line Summary
-| Speaker | Scenes with lines |
-| --- | --- |
-| **`V1` (AgentMesh)** | `01` (part), `02`, `03` (part), `04`, `05`, `06` (part), `08`, `09`, `10` |
-| **`V2` (Websites)** | `01` (part), `03` (part), `06` (part), `07` |
+| Speaker | Clips | Total Time | Scenes with lines |
+| --- | --- | --- | --- |
+| **`V1` (AgentMesh)** | `8` | `52.4s` (145 words) | `01` (part), `02`, `03` (part), `04` (part), `05`, `06` (part), `09` (part), `10` |
+| **`V2` (Websites)** | `7` | `55.3s` (152 words) | `01` (part), `03` (part), `04` (part), `06` (part), `07`, `08`, `09` (part) |
 
 ## Mixing Both Voice Tracks Back In
 If you record two full-length aligned tracks (`v1.wav` and `v2.wav`), mix both over the music bed in one command:
