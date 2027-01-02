@@ -93,6 +93,25 @@ export const Scene10End: React.FC = () => {
             <SemanticPill label="NEURO SAN" tone="sage" delay={80} />
             <SemanticPill label="MCP" tone="amber" delay={88} />
           </div>
+
+          <div
+            style={{
+              marginTop: 8,
+              padding: "10px 26px",
+              borderRadius: 99,
+              backgroundColor: "rgba(141, 179, 209, 0.08)",
+              border: `1px solid ${THEME.steelBorder}`,
+              fontFamily: THEME.fontMono,
+              fontSize: 22,
+              fontWeight: 500,
+              color: THEME.steel,
+              letterSpacing: "0.01em",
+              opacity: interpolate(frame, [88, 108], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }),
+              transform: `translateY(${interpolate(frame, [88, 108], [14, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })}px)`,
+            }}
+          >
+            https://agentmesh.arnavadvik2003.workers.dev
+          </div>
         </div>
       </Stage>
     </SceneCrossfade>

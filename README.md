@@ -6,6 +6,20 @@ Host and publish multi-agent networks that run **free in the browser (BYOK)**, *
 
 ---
 
+## Live Hosted Websites
+
+| Site | Role | URL |
+| --- | --- | --- |
+| **AgentMesh** | Main Web App & Control Plane API | https://agentmesh.arnavadvik2003.workers.dev |
+| **Hosted Runtime** | Isolated Paid/Private Execution Service | https://agentmesh-runtime.arnavadvik2003.workers.dev |
+| **DineBook** | Restaurant Registry Demo (*Saffron & Ember*) | https://agentmesh-dinebook.arnavadvik2003.workers.dev |
+| **StayFinder** | Hotel Registry Demo | https://agentmesh-stayfinder.arnavadvik2003.workers.dev |
+| **Palm Courtyard Hotel** | Standalone Boutique Hotel Demo | https://agentmesh-palm-courtyard.arnavadvik2003.workers.dev |
+
+See [deploy/cloudflare/README.md](deploy/cloudflare/README.md) for deployment configs and secrets setup.
+
+---
+
 ## Requirements
 
 - **Node.js `>= 22.0.0`** (uses built-in `node:sqlite` — no external DB server required for local dev/demos)
